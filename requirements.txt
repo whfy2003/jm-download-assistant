@@ -1,0 +1,44 @@
+# JM 下载助手 · 运行依赖
+#
+# 源码版首次部署：
+#   python -m venv .venv
+#   .venv\Scripts\activate
+#   pip install -r requirements.txt
+#
+# 打包成 exe 时 PyInstaller 会读取同一份环境，不需要额外安装。
+
+Flask>=3.1
+Werkzeug>=3.1
+
+# 禁漫下载核心（本仓库内为源码，editable 安装）
+# 如果仓库里已经有 JMComic-Crawler-Python 目录，装它：
+#   pip install -e JMComic-Crawler-Python
+jmcomic>=2.7.16
+
+# PDF 渲染：封面缩略图、在线阅读
+# 缺了会表现为「封面一片空白」「在线阅读不可用」
+pymupdf>=1.24
+
+# 图片合并成 PDF
+# 缺了会表现为「下载完成但只剩图片，没有 PDF」
+img2pdf>=0.5
+
+# 图片解码，含 WebP 支持
+# 缺了图片下载和合并都会失败
+Pillow>=10.0
+
+# 漫画详情导出 Excel
+openpyxl>=3.1
+
+# PDF 加密（img2pdf 插件的 encrypt 选项才会用到，可留可去）
+pikepdf>=8.0
+
+# 网络请求（jmcomic 依赖）
+curl_cffi>=0.11.2
+pycryptodome>=3.20
+
+# 仅打包 exe 时需要
+pyinstaller>=6.10
+
+# 源码版启停器识别监听进程
+psutil>=6.0

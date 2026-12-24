@@ -1,0 +1,112 @@
+/* Shared per-browser preference. Phone keeps its original layout. */
+.display-setting {
+  display:flex; align-items:center; justify-content:space-between; gap:12px;
+  background:var(--bg-elevated); border:1px solid var(--border);
+  border-radius:var(--r-md); padding:12px 16px; margin-bottom:12px;
+  font-size:15px; font-weight:600;
+}
+.display-setting select.input {width: min(52%,200px); height:44px; font-size:15px; padding:0 12px}
+.m-task,.m-library,.m-fav-search {display:contents}
+html:not([data-display="tablet"]) .pad-only {display:none}
+[data-display="mobile"] :is(#view-download,#view-favorites) {display:flex;flex-direction:column}
+[data-display="mobile"] .m-task .m-more {order:1}
+@media (orientation:landscape) {
+html[data-display="tablet"] .m-app {
+  --rail:clamp(92px,8vw,112px);
+  display:grid; grid-template-columns:var(--rail) minmax(0,1fr);
+  grid-template-rows:auto minmax(0,1fr);
+  padding-inline:env(safe-area-inset-left) env(safe-area-inset-right);
+}
+[data-display="tablet"] .m-top {grid-column:1/-1; padding:calc(8px + env(safe-area-inset-top)) 20px 8px}
+[data-display="tablet"] .m-logo {width:36px;height:36px;font-size:15px}
+[data-display="tablet"] .m-top .btn-icon {width:42px;height:42px}
+[data-display="tablet"] .m-brand {font-size:17px;gap:12px}
+[data-display="tablet"] .m-tabbar {
+  grid-area:2/1; flex-direction:column; padding:18px 9px; gap:10px;
+  border:0; border-right:1px solid var(--border); overflow:auto;
+}
+[data-display="tablet"] .m-tabbar .nav-item {
+  flex:none; font-size:14px; gap:6px; padding:12px 0;
+  border-radius:var(--r-md); align-items:center; justify-content:center;
+}
+[data-display="tablet"] .m-tabbar .nav-item.active {background:var(--brand-soft)}
+[data-display="tablet"] .m-tabbar .nav-item svg {width:24px;height:24px}
+[data-display="tablet"] .m-main {
+  grid-area:2/2; min-width:0; padding:20px clamp(16px,2vw,32px) calc(20px + env(safe-area-inset-bottom));
+  scrollbar-gutter:stable;
+}
+}
+[data-display="tablet"] .m-main .btn {min-height:42px}
+[data-display="tablet"] .m-main .btn-sm {min-height:38px;font-size:14px}
+[data-display="tablet"] .m-main .m-searchbar {margin-top:0}
+[data-display="tablet"] .m-searchbar .input {height:44px;font-size:15px}
+[data-display="tablet"] .m-main .m-dlbox {padding:18px}
+[data-display="tablet"] #queue-mode span {font-size:15px;padding:9px 0}
+[data-display="tablet"] .m-main .m-records .record-name {font-size:16px;line-height:1.5}
+[data-display="tablet"] .m-records .record-author,
+[data-display="tablet"] .m-records .record-id,
+[data-display="tablet"] .m-records .record-tags span {font-size:13px}
+[data-display="tablet"] .m-main .m-records .record {margin:0;padding:15px;gap:16px;min-width:0}
+[data-display="tablet"] .m-records {display:grid;gap:14px;grid-template-columns:minmax(0,1fr)}
+[data-display="tablet"] #view-settings {display:grid;align-items:start;gap:16px;grid-template-columns:repeat(auto-fit,minmax(min(380px,100%),1fr))}
+[data-display="tablet"] #view-settings > * {min-width:0;margin:0}
+[data-display="tablet"] .m-panel > summary {min-height:64px;font-size:16px}
+@container (max-width:1050px) {
+  [data-display="tablet"] .feed .online-books,
+  [data-display="tablet"] .feed.feed-expanded .online-books {grid-template-columns:repeat(auto-fit,minmax(min(251px,100%),1fr))}
+  [data-display="tablet"] .feed .online-book,
+  [data-display="tablet"] .feed.feed-expanded .online-book {grid-template-columns:68px minmax(0,1fr);padding:12px;gap:10px}
+  [data-display="tablet"] .feed .online-cover,
+  [data-display="tablet"] .feed .online-poster,
+  [data-display="tablet"] .feed.feed-expanded .online-cover,
+  [data-display="tablet"] .feed.feed-expanded .online-poster {height:102px}
+}
+
+/* One viewport for both libraries. Portrait keeps bottom navigation. */
+[data-display="tablet"] .m-main:has(:is(#view-download,#view-favorites):not(.hidden)) {
+  min-height:0;overflow:hidden;scrollbar-gutter:auto;
+  padding:14px clamp(12px,1.5vw,24px) calc(14px + env(safe-area-inset-bottom));
+}
+[data-display="tablet"] :is(#view-download,#view-favorites) {
+  display:grid;height:100%;gap:clamp(12px,1.4vw,20px);
+  grid-template-columns:clamp(286px,28vw,326px) minmax(0,1fr);
+  grid-template-rows:minmax(0,1fr);
+}
+[data-display="tablet"] :is(.m-task,.m-library) {
+  display:flex;flex-direction:column;min-width:0;min-height:0;
+}
+[data-display="tablet"] .m-task {overflow:auto;overscroll-behavior:contain;gap:12px}
+[data-display="tablet"] .m-task > * {flex:none}
+[data-display="tablet"] :is(.m-library,.m-task .stack-grow,#local-find) {
+  background:var(--bg-elevated);border:1px solid var(--border);border-radius:var(--r-lg);padding:14px;
+}
+[data-display="tablet"] .m-fav-search {display:block}
+[data-display="tablet"] h2.pad-only {font-size:16px}
+[data-display="tablet"] .m-fav-search h2 {margin-bottom:12px}
+[data-display="tablet"] .m-task .m-searchbar {flex-wrap:wrap;margin:0}
+[data-display="tablet"] .m-searchbar .input {flex:1 0 60%;padding-inline:10px}
+[data-display="tablet"] .m-searchbar [id$="-btn-show-all"] {flex-basis:100%}
+[data-display="tablet"] .m-task .m-more {margin:0;padding:0;border:0}
+[data-display="tablet"] .m-task .m-more > summary {padding:10px}
+[data-display="tablet"] .m-task .stack-grow {flex:1 0 auto;display:flex}
+[data-display="tablet"] .random-slot {--pick-height:128px;flex:1 0 var(--pick-height)}
+[data-display="tablet"] #fav-random-slot {--pick-height:174px}
+[data-display="tablet"] .random-name {font-size:15px}
+[data-display="tablet"] .random-meta {font-size:13px}
+[data-display="tablet"] .m-main .queue-actions .btn {padding:0 6px;font-size:14px}
+[data-display="tablet"] .m-listhead {flex:none;flex-wrap:wrap;margin:0 0 12px}
+[data-display="tablet"] .m-tools {margin-left:auto}
+[data-display="tablet"] .m-library .m-records {
+  flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;align-content:start;
+  grid-template-columns:repeat(auto-fill,minmax(min(330px,100%),1fr));
+}
+[data-display="tablet"] .m-library .record {background:var(--bg)}
+[data-display="tablet"] .m-library .empty {grid-column:1/-1}
+
+[data-display="tablet"] .m-task #repair-status:empty {display:none}
+[data-display="tablet"] .m-task #queue-panel {margin:0}
+[data-display="tablet"] .m-task .queue-actions .btn {flex-basis:108px}
+@media (max-height:850px) {
+  [data-display="tablet"] .m-task #queue-items {min-height:74px}
+  [data-display="tablet"] .m-task #queue-input {height:100px}
+}

@@ -38,3 +38,30 @@ desktop.ini
 
 # ---- 源码版启动器产物（exe 由 launch_source.py 打包生成）----
 启动源码版.exe
+
+_cores/
+停止源码版.exe
+
+# 个人书库、历史记录、缓存及本地密钥
+*.db
+*.db-*
+*.sqlite*
+*.pdf
+jm_log*.txt
+jm_fav_log*.txt
+last-cancelled.json
+/漫画/
+/收藏/
+/缓存/
+/work/
+/outputs/
+/_backup/
+/_screenshots/
+.env
+.env.*
+*.key
+*.pem
+*.keystore
+*.jks
+local.properties
+keystore.properties

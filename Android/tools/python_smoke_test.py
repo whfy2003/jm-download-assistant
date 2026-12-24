@@ -80,31 +80,32 @@ def main():
 
         # 1) 记录合并 ------------------------------------------------------ #
         write(os.path.join(pdf_dir, 'jm_log.txt'), (
-            '350234 | 董卓 上+下 | 2026-10-13 22:41:46\n'
-            '350234 | 董卓 上+下.pdf | 2026-10-13 22:41:46\n'
-            '350235 | 标题二 | 2026-10-14 10:00:00\n'
-            '350235 | 标题二.pdf | 2026-10-14 10:00:00\n'
-            '350234 | 董卓 上+下.pdf | 2026-10-15 09:00:00\n'
+            '100001 | 示例 上+下 | 2025-01-01 12:00:00\n'
+            '100001 | 示例 上+下.pdf | 2025-01-01 12:00:00\n'
+            '100002 | 标题二 | 2025-01-02 10:00:00\n'
+            '100002 | 标题二.pdf | 2025-01-02 10:00:00\n'
+            '100001 | 示例 上+下.pdf | 2025-01-03 09:00:00\n'
             'badline\n'
         ))
         records = json.loads(api.records('all', ''))['records']
         check('合并后 2 条', len(records) == 2, records)
-        check('按时间倒序', records[0]['file'] == '董卓 上+下.pdf', records[0])
-        check('重复文件取最新时间', records[0]['time'] == '2026-10-15 09:00:00', records[0])
-        check('显示名去掉 .pdf', records[0]['name'] == '董卓 上+下', records[0])
+        check('按时间倒序', records[0]['file'] == '示例 上+下.pdf', records[0])
+        check('重复文件取最新时间', records[0]['time'] == '2025-01-03 09:00:00', records[0])
+        check('显示名去掉 .pdf', records[0]['name'] == '示例 上+下', records[0])
         check('文件不存在标记', records[0]['exists'] is False, records[0])
 
         # 搜索
-        found = json.loads(api.records('all', '350235'))['records']
-        check('按编号搜索', len(found) == 1 and found[0]['id'] == '350235', found)
+        found = json.loads(api.records('all', '100002'))['records']
+        check('按编号搜索', len(found) == 1 and found[0]['id'] == '100002', found)
 
         # 2) 收藏 ---------------------------------------------------------- #
-        write(os.path.join(pdf_dir, '董卓 上+下.pdf'), 'PDF')
-        fav = json.loads(api.favorite('董卓 上+下.pdf', '350234'))
+        write(os.path.join(pdf_dir, '示例 上+下.pdf'), 'PDF')
+        fav = json.loads(api.favorite('示例 上+下.pdf', '100001'))
         check('收藏成功', fav.get('ok') is True, fav)
-        check('收藏文件已复制',
-              os.path.isfile(os.path.join(fav_dir, '董卓 上+下.pdf')))
-        again = json.loads(api.favorite('董卓 上+下.pdf', '350234'))
+        check('收藏仅登记，保留下载原件且不复制',
+              os.path.isfile(os.path.join(pdf_dir, '示例 上+下.pdf')) and
+              not os.path.exists(os.path.join(fav_dir, '示例 上+下.pdf')))
+        again = json.loads(api.favorite('示例 上+下.pdf', '100001'))
         check('重复收藏提示已存在', again.get('already') is True, again)
 
         # 3) 收藏夹自愈 ---------------------------------------------------- #
@@ -117,10 +118,12 @@ def main():
 
         # 4) 删除 ---------------------------------------------------------- #
         removed = json.loads(api.delete('未登记.pdf', '-', 'fav'))
-        check('删除收藏文件', removed.get('file_removed') is True, removed)
+        check('取消收藏只移除记录，保留已有文件',
+              removed.get('log_only') is True and removed.get('file_removed') is False and
+              os.path.isfile(os.path.join(fav_dir, '未登记.pdf')), removed)
         check('抹掉 1 行日志', removed.get('lines_removed') == 1, removed)
 
-        removed = json.loads(api.delete('董卓 上+下.pdf', '350234', 'dl'))
+        removed = json.loads(api.delete('示例 上+下.pdf', '100001', 'dl'))
         check('删除下载文件', removed.get('file_removed') is True, removed)
         # 日志里该文件有 3 行（标题行 + 两条 .pdf 行，其中一条是后来的重复记录）
         check('抹掉全部同名日志行', removed.get('lines_removed') == 3, removed)

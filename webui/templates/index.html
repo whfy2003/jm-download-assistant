@@ -16,6 +16,10 @@
     })();
   </script>
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='features.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='tablet.css') }}">
+  <script src="{{ url_for('static', filename='layout.js') }}" data-shell="desktop"></script>
+  <script defer src="{{ url_for('static', filename='menus.js') }}"></script>
 </head>
 <body>
 <div class="app">
@@ -38,6 +42,10 @@
         <path d="M12 3.5l2.6 5.3 5.9.9-4.2 4.1 1 5.8-5.3-2.8-5.3 2.8 1-5.8-4.2-4.1 5.9-.9z"/>
       </svg>
       收藏
+    </a>
+    <a class="nav-item" data-view="online">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/></svg>
+      <span>在线</span>
     </a>
     <a class="nav-item" data-view="settings">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -97,21 +105,21 @@
 
     <div class="content">
       <!-- ================= 视图：下载 ================= -->
-      <section class="view" id="view-download">
+      <section class="view library-view" id="view-download">
         <div class="page-head">
           <h1>下载</h1>
-          <p>输入本子编号开始下载，完成后自动合并为 PDF 保存到 <code id="head-pdf-dir">{{ pdf_dir }}</code></p>
         </div>
 
         <div class="grid">
           <div class="stack">
           <section class="card card-pad">
-            <div class="card-head"><h2>下载任务</h2></div>
-            <div class="card-desc">输入编号后开始下载。运行中会锁定按钮。</div>
+            <button id="queue-mode" type="button" role="switch" aria-label="队列下载" aria-checked="false"><span>单本下载</span><span>队列下载</span></button>
+            <div class="card-desc" id="single-desc">输入编号后开始下载。运行中会锁定按钮。</div>
 
             <div class="field">
-              <label for="album-id">编号（纯数字）</label>
-              <input id="album-id" class="input" type="text" inputmode="numeric" autocomplete="off" placeholder="例如：422869">
+              <label id="single-label" for="album-id">编号（纯数字）</label>
+              <textarea id="queue-input" rows="4" class="input hidden" aria-label="批量编号" placeholder="输入多个编号，用换行、空格或任意非数字字符分隔"></textarea>
+              <input id="album-id"  class="input" type="text" inputmode="numeric" autocomplete="off" placeholder="例如：422869">
               <div class="row" style="margin-top:10px">
                 <button id="btn-preview" class="btn btn-outline grow">预览封面</button>
                 <button id="btn-download" class="btn btn-primary grow">开始下载</button>
@@ -164,23 +172,19 @@
 
             <div class="divider"></div>
 
-            <div class="field">
-              <label for="dl-search-id">搜索下载记录（编号 / 标题 / 作者 / 标签，支持中文）</label>
-              <div class="row">
-                <input id="dl-search-id" class="input" type="text" autocomplete="off" placeholder="例如：422869 或 少女">
-                <button id="dl-btn-search" class="btn btn-outline">搜索</button>
-              </div>
-              <div class="row">
-                <button id="dl-btn-show-all" class="btn btn-outline grow">显示全部</button>
-                <button id="dl-btn-search-all" class="btn btn-outline grow">搜索全部</button>
-              </div>
+            <div id="repair-status" role="status"></div>
+          {% include 'queue.html' %}
+          <div id="local-find" class="field">
+            <div class="local-caption">
+              <label for="dl-search-id">搜索下载记录</label>
+              <button id="dl-btn-show-all" class="btn btn-ghost btn-sm">显示全部</button>
             </div>
-
-            <p class="hint" style="margin-top:12px">
-              点击「搜索」仅搜索最近 500 条记录；点击「搜索全部」将搜索所有记录，但会消耗更多时间。
-            </p>
-
-            <details class="runtime">
+            <div class="row">
+              <input id="dl-search-id" class="input" type="search" autocomplete="off" placeholder="编号/标题/作者/标签">
+              <button id="dl-btn-search" class="btn btn-outline">搜索</button>
+            </div>
+          </div>
+          <details class="runtime">
               <summary>运行日志</summary>
               <pre id="runtime-logs" class="runtime-logs">（暂无）</pre>
             </details>
@@ -197,9 +201,9 @@
           </section>
           </div>
 
-          <section class="card card-pad">
+          <section class="card card-pad record-library dl-library">
             <div class="card-head">
-              <h2>下载记录</h2>
+              <h2>下载记录 <span id="dl-count" class="badge"></span></h2>
               <div class="head-tools">
                 <button class="btn btn-outline btn-sm" id="dl-sort" title="切换排序方式">切换为按点赞排序</button>
                 <button class="btn btn-outline btn-sm" id="dl-detail-refresh" title="为还没有详情的漫画抓取作者、标签、点赞数">
@@ -215,64 +219,52 @@
                 </button>
               </div>
             </div>
-            <div class="card-desc">最新记录在最上面 · 单击文件用系统默认程序打开</div>
+            <div class="card-desc">单击标题用系统默认程序打开</div>
             <div id="dl-records" class="records"></div>
-            <div id="dl-count" class="record-count"></div>
           </section>
         </div>
       </section>
 
       <!-- ================= 视图：收藏 ================= -->
-      <section class="view hidden" id="view-favorites">
+      <section class="view library-view hidden" id="view-favorites">
         <div class="page-head">
           <h1>收藏</h1>
-          <p>收藏夹目录 <code id="head-fav-dir">{{ fav_dir }}</code> · 收藏时只在 <code>jm_fav_log.txt</code> 记一行文件名，<b>不复制 PDF</b>（文件仍留在下载目录）</p>
         </div>
-
-        <div class="warn-banner hidden" id="fav-warning"></div>
 
         <div class="grid">
           <div class="stack">
-          <section class="card card-pad">
-            <div class="card-head"><h2>收藏夹</h2></div>
-            <div class="card-desc">在「下载」页点击记录左侧的星标即可收藏到这里。</div>
-
-            <div class="field">
-              <label for="fav-search-id">搜索收藏记录（编号 / 标题 / 作者 / 标签，支持中文）</label>
-              <div class="row">
-                <input id="fav-search-id" class="input" type="text" inputmode="numeric" autocomplete="off" placeholder="例如：422869 或 少女">
-                <button id="fav-btn-search" class="btn btn-outline">搜索</button>
+            <section class="card card-pad fav-search">
+              <div class="warn-banner hidden" id="fav-warning"></div>
+              <div class="card-head">
+                <h2><label for="fav-search-id">搜索收藏</label></h2>
+                <button id="fav-btn-show-all" class="btn btn-ghost btn-sm">显示全部</button>
               </div>
-              <div class="row">
-                <button id="fav-btn-show-all" class="btn btn-outline grow">显示全部</button>
-                <button id="fav-btn-search-all" class="btn btn-outline grow">搜索全部</button>
+              <div class="field">
+                <div class="row">
+                  <input id="fav-search-id" class="input" type="search" autocomplete="off" placeholder="编号/标题/作者/标签">
+                  <button id="fav-btn-search" class="btn btn-outline">搜索</button>
+                </div>
+                <button id="btn-open-fav" class="btn btn-ghost btn-block">打开收藏文件夹</button>
               </div>
-            </div>
-
-            <p class="hint" style="margin-top:12px">
-              收藏夹里已有的漫画会自动登记进日志（编号显示为 <b>-</b>），因此也能在这里查看和搜索。
-            </p>
-
-            <div class="divider"></div>
-
-            <div class="kv-block"><b>收藏目录</b><code id="fav-dir-text">{{ fav_dir }}</code></div>
-            <div class="kv-block"><b>收藏日志</b><code id="fav-log-text">{{ fav_log }}</code></div>
-
-            <button id="btn-open-fav" class="btn btn-ghost btn-block" style="margin-top:16px">打开收藏文件夹</button>
-          </section>
-
-          <section class="card card-pad stack-grow" id="fav-random">
-            <div class="card-head">
-              <h2>随机推荐</h2>
-              <button class="btn btn-ghost btn-sm" id="fav-random-next" title="换一部">换一部</button>
-            </div>
-            <div class="random-slot" id="fav-random-slot"></div>
-          </section>
+              <details class="fav-fold">
+                <summary>收藏目录与记录库</summary>
+                <p class="hint">在下载页点击星标即可收藏。收藏目录中已有的漫画会自动登记，无编号的记录显示为「-」。</p>
+                <div class="kv-block"><b>收藏目录</b><code id="fav-dir-text">{{ fav_dir }}</code></div>
+                <div class="kv-block"><b>收藏记录库</b><code id="fav-log-text">{{ fav_log }}</code></div>
+              </details>
+            </section>
+            <section class="card card-pad stack-grow" id="fav-random">
+              <div class="card-head">
+                <h2>随机推荐</h2>
+                <button class="btn btn-ghost btn-sm" id="fav-random-next" title="换一批">换一批</button>
+              </div>
+              <div class="random-slot" id="fav-random-slot"></div>
+            </section>
           </div>
 
-          <section class="card card-pad">
+          <section class="card card-pad record-library fav-library">
             <div class="card-head">
-              <h2>收藏记录</h2>
+              <h2>收藏记录 <span id="fav-count" class="badge"></span></h2>
               <div class="head-tools">
                 <button class="btn btn-outline btn-sm" id="fav-sort" title="切换排序方式">切换为按点赞排序</button>
                 <button class="btn btn-outline btn-sm" id="fav-detail-refresh" title="为还没有详情的漫画抓取作者、标签、点赞数">
@@ -288,21 +280,21 @@
                 </button>
               </div>
             </div>
-            <div class="card-desc">最新记录在最上面 · 单击文件用系统默认程序打开</div>
+            <div class="card-desc">单击标题用系统默认程序打开</div>
             <div id="fav-records" class="records"></div>
-            <div id="fav-count" class="record-count"></div>
           </section>
         </div>
       </section>
 
       <!-- ================= 视图：设置 ================= -->
-      <section class="view hidden" id="view-settings">
+      {% include 'online.html' %}
+    <section class="view hidden" id="view-settings">
         <div class="page-head">
           <h1>设置</h1>
           <p>修改下载目录与收藏目录；保存时会自动把原目录里的内容迁移到新位置</p>
         </div>
 
-                <div class="settings-rows">
+        <div class="settings-rows">
           <div class="settings-row settings-row-2">
               <section class="card card-pad">
                           <div class="card-head">
@@ -339,21 +331,23 @@
                             AVS 相当于登录凭证，只保存在本机的 <code>settings.json</code>，不会上传到任何地方。<br>
                             留空即按未登录状态下载，功能与之前完全一致。
                           </p>
+                          <div class="divider"></div>
+                          {% include 'display_mode.html' %}
                         </section>
           </div>
 
           <div class="settings-row settings-row-3">
               <section class="card card-pad">
                           <div class="card-head"><h2>目录设置</h2></div>
-                          <div class="card-desc">请填绝对路径，例如 <code>E:\漫画\JM</code></div>
+                          <div class="card-desc">请填绝对路径，例如 <code>D:\Books\PDF</code></div>
 
                           <div class="field">
-                            <label for="set-pdf">下载目录（PDF 成品 + jm_log.txt）</label>
+                            <label for="set-pdf">下载目录（PDF 成品 + jm_log.db）</label>
                             <input id="set-pdf" class="input" type="text" spellcheck="false" autocomplete="off">
                           </div>
 
                           <div class="field" style="margin-top:14px">
-                            <label for="set-fav">收藏目录（收藏副本 + jm_fav_log.txt）</label>
+                            <label for="set-fav">收藏目录（收藏副本 + jm_fav_log.db）</label>
                             <input id="set-fav" class="input" type="text" spellcheck="false" autocomplete="off">
                           </div>
 
@@ -507,6 +501,8 @@
     releasesUrl: {{ releases_url|tojson }}
   };
 </script>
+<script src="{{ url_for('static', filename='queue.js') }}"></script>
+<script src="{{ url_for('static', filename='online.js') }}"></script>
 <script src="{{ url_for('static', filename='app.js') }}"></script>
 </body>
 </html>

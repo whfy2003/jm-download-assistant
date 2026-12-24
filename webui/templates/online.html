@@ -1,0 +1,30 @@
+<section class="view hidden" id="view-online">
+  <div class="online-head">
+    <form id="online-form" role="search">
+      <div class="online-bar">
+        <select name="kind" aria-label="搜索范围">
+          <option value="all">综合</option><option value="author">作者</option>
+          <option value="tag">标签</option><option value="work">作品</option>
+        </select>
+        <input type="search" name="q" placeholder="搜索关键词、作者或标签" required maxlength="160" aria-label="在线关键词">
+        <button class="btn btn-primary">搜索</button>
+      </div>
+      <details class="online-filter" hidden>
+        <summary>筛选与排序</summary>
+        <div>
+          <select name="category" class="input" aria-label="分类">
+            <option value="0">全部分类</option><option value="doujin">同人</option><option value="single">单本</option>
+            <option value="short">短篇</option><option value="hanman">韩漫</option><option value="meiman">美漫</option><option value="another">其他</option>
+          </select>
+          <select name="order" class="input" aria-label="排序">
+            <option value="mr">最新发布</option><option value="old">最早发布</option><option value="mv">最多浏览</option>
+            <option value="tf">最多点赞</option><option value="mp">最多图片</option>
+          </select>
+          <input class="input" type="number" name="year" min="1900" max="2099" placeholder="年份" aria-label="年份">
+          <select class="input" name="month" aria-label="月份"><option value="">全部月份</option>{% for m in range(1,13) %}<option value="{{ m }}">{{ m }} 月</option>{% endfor %}</select>
+        </div>
+      </details>
+    </form>
+  </div>
+  <div id="online-content" class="stack"></div>
+</section>

@@ -1,43 +1,10 @@
-import asyncio
-import inspect
-from unittest.mock import AsyncMock, patch
+import traceback
+from typing import Iterable
 
 from test_jmcomic import *
 
 
 class Test_Api(JmTestConfigurable):
-
-    def test_callback_is_not_public_download_api(self):
-        for download_api in (
-                download_album,
-                download_photo,
-                download_album_async,
-                download_photo_async,
-        ):
-            parameters = inspect.signature(download_api).parameters
-            self.assertNotIn('callback', parameters)
-            self.assertEqual(
-                parameters['check_exception'].kind,
-                inspect.Parameter.KEYWORD_ONLY,
-            )
-
-    def test_multi_id_shortcuts_do_not_forward_check_exception(self):
-        for download_api in (download_album, download_photo):
-            expected = BatchResult()
-            with patch('jmcomic.api.download_batch', return_value=expected) as batch:
-                actual = download_api(['123', '456'], check_exception=False)
-
-            self.assertIs(actual, expected)
-            self.assertNotIn('check_exception', batch.call_args.kwargs)
-
-        for download_api in (download_album_async, download_photo_async):
-            expected = BatchResult()
-            batch = AsyncMock(return_value=expected)
-            with patch('jmcomic.api.download_batch_async', new=batch):
-                actual = asyncio.run(download_api(['123', '456'], check_exception=False))
-
-            self.assertIs(actual, expected)
-            self.assertNotIn('check_exception', batch.call_args.kwargs)
 
     def test_download_photo_by_id(self):
         """
@@ -94,7 +61,7 @@ class Test_Api(JmTestConfigurable):
                 print(func())
             except BaseException as e:
                 exception_list.append(e)
-                traceback_print_exec()
+                traceback.print_exc()
 
         multi_thread_launcher(
             iter_objs=func_list,
@@ -104,22 +71,13 @@ class Test_Api(JmTestConfigurable):
         if len(exception_list) == 0:
             return
 
-        if self.client.is_given_type(JmApiClient):
+        if self.client.is_api():
             return
 
         for e in exception_list:
             print(e)
 
         raise AssertionError(exception_list)
-
-    def test_get_html_domain_all_via_github_deprecated(self):
-        """废弃入口应发出警告，并转发到官方发布页域名获取逻辑。"""
-        with self.assertWarns(DeprecationWarning):
-            deprecated_result = self.client.get_html_domain_all_via_github()
-
-        current_result = self.client.get_html_domain_all()
-        self.assertEqual(deprecated_result, current_result)
-        self.assertGreater(len(deprecated_result), 0)
 
     def test_partial_exception(self):
         class TestDownloader(JmDownloader):

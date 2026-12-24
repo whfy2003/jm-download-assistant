@@ -415,6 +415,14 @@ def main():
     os.environ.setdefault('PYTHONIOENCODING', 'utf-8')
     os.environ.setdefault('PYTHONUTF8', '1')
 
+    if IS_FROZEN:
+        updater = '更新下载核心.cmd'
+        destination = os.path.join(APP_DIR, updater)
+        if not os.path.exists(destination):
+            try:
+                shutil.copyfile(os.path.join(res_dir(), updater), destination)
+            except OSError as exc:
+                print('无法释放更新脚本：', exc)
     cfg = load_settings()
     if cfg is None:
         cfg = run_wizard()
@@ -446,7 +454,11 @@ def main():
 
 
 if __name__ == '__main__':
-    if '--uninstall' in sys.argv:
+    if '--update-core' in sys.argv:
+        sys.path.insert(0, res_dir())
+        import update_core
+        update_core.main()
+    elif '--uninstall' in sys.argv:
         if '--silent' in sys.argv:
             do_uninstall('--purge=1' in sys.argv)
         else:

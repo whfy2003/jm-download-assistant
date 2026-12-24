@@ -19,10 +19,10 @@ import jmcomic
 
 async def main():
     # 异步下载单个本子
-    album, downloader = await jmcomic.download_album_async('438696')
-
+    result = await jmcomic.download_album_async('438696')
+    print(result.detail.save_path)
     # 返回的 downloader 已释放网络连接和线程池，只用于读取下载结果
-    print(downloader.download_failed_image)
+    print(result.downloader.download_failed_image)
     
     # 异步下载单章节
     await jmcomic.download_photo_async('438696')
@@ -36,7 +36,7 @@ if __name__ == '__main__':
 
 ## 2. 使用 Option 定制化异步下载
 
-和同步版本一样，你可以配合 `option` 对象来定制网络请求、代理、下载路径等：
+和同步版本一样，你可以配合 `option` 对象来定制网络请求、代理、下载路径、登录账号（`auth`）等：
 
 ```python
 import asyncio
@@ -112,20 +112,46 @@ async def main():
 asyncio.run(main())
 ```
 
+### 异步纯内存解码图片
+
+如果希望直接拿到解密后的 `PIL.Image` 对象而不写入磁盘（例如在线阅读或图片代理服务），可以调用 `get_decoded_image_by_detail` 或 `get_decoded_image`：
+
+```python
+import asyncio
+from jmcomic import JmOption
+
+async def main():
+    async with JmOption.default().new_jm_async_client() as cl:
+        photo = await cl.get_photo_detail('422866', False)
+        image = photo[0]
+        # 返回解密后的 PIL.Image（自动跳过 .gif 与免解密图）
+        img = await cl.get_decoded_image_by_detail(image)
+        print(img.size, img.mode)
+        img.close()
+
+asyncio.run(main())
+```
+
 ## 4. 异步异常处理示例
 
 异步调用的异常机制与同步完全一致，同样可以通过捕获 `JmcomicException` 及各类派生异常进行处理：
 
 ```python
 import asyncio
-from jmcomic import JmOption, MissingAlbumPhotoException, JsonResolveFailException, RequestRetryAllFailException, JmcomicException
+from jmcomic import JmOption, MissingAlbumPhotoException, AuthExpiredException, JsonResolveFailException, RequestRetryAllFailException, JmcomicException
 
 async def main():
-    async with JmOption.default().new_jm_async_client() as cl:
+    option = JmOption.default()
+    async with option.new_jm_async_client() as cl:
         try:
             album = await cl.get_album_detail('99999999')
         except MissingAlbumPhotoException as e:
             print(f'id={e.error_jmid}的本子不存在')
+        except AuthExpiredException:
+            # 移动端 API 返回 401，或网页端调用收藏夹/评论等需登录接口发现会话失效时触发
+            print('登录已失效，需要重新登录')
+            # 配置了 option.auth 账号密码时，可直接原地刷新当前长驻客户端
+            # await option.login_with_option_auth_async(force=True, client=cl)
         except JsonResolveFailException as e:
             print(f'解析json失败: {e.resp.status_code}')
         except RequestRetryAllFailException:
@@ -168,7 +194,7 @@ from jmcomic import JmOption
 
 async def main():
     async with JmOption.default().new_jm_async_client() as cl:
-        # 先登录
+        # 局部登录：仅当前 cl 生效
         await cl.login('你的用户名', '你的密码')
 
         # 使用 async for 遍历整个收藏夹的所有页
@@ -181,9 +207,19 @@ async def main():
             for folder_id, folder_name in page.iter_folder_id_name():
                 print(f'收藏夹id: {folder_id}, 名称: {folder_name}')
 
-        # 异步添加或取消收藏
-        await cl.add_favorite_album('438696')
+        # 异步添加、移动或取消收藏，以及管理收藏夹（网页端与移动端均支持）
+        await cl.create_favorite_folder('想看的本子')
+        page = await cl.favorite_folder(page=1)
+        fid = next(fid for fid, name in page.iter_folder_id_name() if name == '想看的本子')
+        await cl.rename_favorite_folder(fid, '待下载')
+        await cl.add_favorite_album('438696', folder_id=fid)
+        await cl.move_favorite_album('438696', fid)
         await cl.delete_favorite_album('438696')
+        await cl.delete_favorite_folder(fid)
+
+        # 异步发表评论与回复（网页端与移动端统一返回 JmAlbumCommentResp）
+        cmt = await cl.album_comment('438696', '不错')
+        print(cmt.cid, cmt.msg)
 
 asyncio.run(main())
 ```
@@ -210,6 +246,12 @@ async def main():
                 print(f'今日已签到: {result.msg}')
         except JmcomicException as e:
             print(f'签到失败: {e}')
+
+        # 移动端另支持按日期补签：await cl.daily_checkin(date='2026-12-01')
+        # 其余账号与互动能力（like_album / watch_list / delete_watch_list / album_tracking /
+        # get_user_profile，以及仅移动端支持的 is_album_tracked / toggle_album_tracking /
+        # delete_comment / get_favorite_tags / update_favorite_tags）均提供同名异步方法；
+        # 其中 is_album_tracked 仅针对系列作品生效，单本加入追更列表后该接口仍返回 False。
 
 asyncio.run(main())
 ```
@@ -246,23 +288,70 @@ async def main():
 asyncio.run(main())
 ```
 
-## 9. 关于 `async_impl` 配置
+### 异步每周必看、连载更新与热门发现
 
-注意：仅仅在 `option.yml` 中增加配置**并不能**让代码自动变成异步，你必须要在代码中改为调用 `_async` 相关方法（如上文所示）。
+每周必看、每周连载更新、热门标签、最新更新与移动端随机推荐/实时分类目录同样提供独立异步接口，无需遍历全部分类即可直接调用：
 
-`async_impl`目前可以不配置，因为配置的作用仅仅是指定底层使用哪种API实现。目前的唯一实现是 `async_api`：
+```python
+import asyncio
+from jmcomic import JmMagicConstants, JmOption
 
-```yaml
-# myoption.yml
-client:
-  impl: html
-  # 指定异步客户端的底层实现类 (目前仅有: async_api)
-  async_impl: async_api
+async def main():
+    async with JmOption.default().new_jm_async_client() as cl:
+        week_info = await cl.get_week()
+        week_page = await cl.week_filter(week_type=JmMagicConstants.WEEK_TYPE_MANGA)
+        ser_page = await cl.serialization(date=JmMagicConstants.SERIALIZATION_DATE_FINISHED)
+        hot_tags = await cl.hot_tags()
+        latest_page = await cl.latest(page=1)
+
+asyncio.run(main())
 ```
 
-## 10. 查看下载耗时
+## 9. 关于 `async_impl` 配置
 
-异步下载完成后，可以直接查看自己总共等了多久，也可以继续查看具体是哪个本子、章节或图片比较慢。所有 `duration` 的单位都是秒。
+> [!IMPORTANT]
+> 仅仅在 `option.yml` 中增加配置**并不能**让代码自动变成异步，你必须要在代码中改为调用 `_async` 相关方法（如上文所示）。
+
+`async_impl` 配置和 `impl`类似，同样决定 async 底层走 `网页端` 还是 `APP端`。
+
+```yaml
+client:
+  impl: html
+  # 异步客户端实现，默认 null，无需配置（会自动映射上面的 impl）
+  # 也可显式指定 async_api 或 async_html
+  async_impl: null
+```
+
+
+如果你配置过 `impl`字段，可以不配置 `async_impl`，因为`async_impl`会映射`impl`配置项。
+
+比如你配置了 `impl: html`，然后你代码使用 async api，async底层使用的就是 `async_html` 的client。`impl=api`同理。
+
+如果你需要`async_impl`和`impl`使用不同值，可以通过代码来控制，不走配置
+
+```python
+import asyncio
+from jmcomic import JmOption, download_album_async
+
+
+async def main():
+    # 下载场景
+    option = JmOption.default()
+    option.client.async_impl = 'async_html'  # 写 'html' 也可以
+    await download_album_async(123, option)
+
+    # 使用底层 client 场景
+    async with JmOption.default().new_jm_async_client(impl='async_html') as cl:  # 写 'html' 也可以
+        album = await cl.get_album_detail(123)
+        print(album.title)
+
+
+asyncio.run(main())
+```
+
+## 10. 下载返回值
+
+用法与同步版本完全一致，返回的 `DownloadResult` 包含了本子实体、保存路径、耗时以及下载清单（`manifest`）等专属字段：
 
 ```python
 import asyncio
@@ -273,25 +362,68 @@ async def main():
     result = await jmcomic.download_album_async('438696')
     album = result.detail
 
-    # 从调用 download_album_async 到返回，总共等了多久
-    print(f'总共等待: {result.duration:.3f} 秒')
+    # 1. 实体与保存路径
+    print(f'本子: JM{album.id} - {album.title}')
+    print(f'保存目录: {album.save_path}')
 
-    # 如果下载比较慢，可以继续查看具体慢在哪里
-    print(f'下载本子用了: {album.duration:.3f} 秒')
-    for photo in album:
-        print(f'下载章节 {photo.id} 用了: {photo.duration:.3f} 秒')
-        for image in photo:
-            print(f'处理图片 {image.img_file_name} 用了: {image.duration:.3f} 秒')
+    # 2. 耗时统计（单位：秒）
+    print(f'总耗时: {result.duration:.3f} 秒, 本子处理耗时: {album.duration:.3f} 秒')
+
+    # 3. 下载清单 manifest
+    manifest = result.manifest
+    print(f'全部本子图片的磁盘路径: {manifest.image_filepath_list}')
 
 
 asyncio.run(main())
 ```
 
-| 字段 | 它告诉你什么 |
-| --- | --- |
-| `result.duration` | 从调用异步下载方法到返回，你总共等了多久 |
-| `album.duration` | 下载这个本子花了多久，包含获取本子信息和整理下载结果 |
-| `photo.duration` | 下载这个章节花了多久，包含获取或补全章节信息 |
-| `image.duration` | 处理这张图片花了多久，包含检查缓存、下载、解密和保存 |
+## 11. 取消下载
 
-下载器可能同时处理多个章节或多张图片，所以把它们的耗时全部相加，不会得到本子的耗时，这是正常现象。同步下载中的这些字段含义相同。
+下面示例代码模拟了一个 GUI 场景中，有两个按钮，一个开始下载，一个取消下载，基于 `DownloadControl` 实现。
+
+```python
+import asyncio
+from jmcomic import DownloadCancelledException, DownloadControl, download_album_async, jm_task_context
+
+# 界面持有的当前下载控制器与任务
+current_control = None
+current_task = None
+
+
+# 按钮 1：点击【开始下载】
+def on_btn_download_click(album_id: str) -> asyncio.Task:
+    global current_control, current_task
+    control = DownloadControl()
+    current_control = control
+
+    async def _run():
+        try:
+            with jm_task_context(control=control):
+                await download_album_async(album_id)
+        except DownloadCancelledException as e:
+            print(f'[UI 提示] 下载已取消: {e.reason}')
+
+    current_task = asyncio.create_task(_run())
+    return current_task
+
+
+# 按钮 2：点击【取消下载】
+def on_btn_cancel_click():
+    if current_control:
+        current_control.cancel("用户点击了界面的取消按钮")
+
+
+async def main():
+    # 模拟用户点击【开始下载】
+    task = on_btn_download_click('123456')
+
+    # 模拟用户在界面等待一段时间后，点击了【取消下载】
+    await asyncio.sleep(2)
+    on_btn_cancel_click()
+
+    # 等待下载任务响应取消并安全收尾
+    await task
+
+
+asyncio.run(main())
+```

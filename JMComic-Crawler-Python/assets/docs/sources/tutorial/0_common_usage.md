@@ -75,6 +75,11 @@ def fetch(photo: JmPhotoDetail):
     random_image_domain = JmModuleConfig.DOMAIN_IMAGE_LIST[0]
     client.download_image(f'https://{random_image_domain}/media/albums/416130.jpg', './a.jpg')
 
+    # 如果不想落盘，也可以直接在内存中拿到解密后的 PIL.Image 对象（适合在线阅读/图片代理/二次转码）
+    img = client.get_decoded_image_by_detail(image)
+    # 或按 URL + scramble_id 直接获取内存解码图：
+    # img = client.get_decoded_image(image.download_url, int(image.scramble_id))
+
 
 # 多线程发起请求
 multi_thread_launcher(
@@ -98,9 +103,15 @@ try:
 except MissingAlbumPhotoException as e:
     print(f'id={e.error_jmid}的本子不存在')
 
+except AuthExpiredException as e:
+    # 移动端 API 返回 401，或网页端调用收藏夹/评论等需登录接口发现会话失效时触发
+    print(f'登录已失效，需要重新登录')
+    client.login("zhangsan", "123")
+    album = client.get_album_detail('427413')
+
 except JsonResolveFailException as e:
     print(f'解析json失败')
-    # 响应对象
+    # 从e里取出响应对象
     resp = e.resp
     print(f'resp.text: {resp.text}, resp.status_code: {resp.status_code}')
 
@@ -119,7 +130,7 @@ except JmcomicException as e:
 # 因为非当前线程抛出的异常（比如下载章节的线程和下载图片的线程），这些线程如果抛出异常，
 # 当前线程是感知不到的，try-catch下载方法download_album不能捕获到其他线程发生的异常。
 try:
-    album, downloader = download_album(123, check_exception=True)
+    result = download_album(123, check_exception=True)
 except PartialDownloadFailedException as e:
     downloader: JmDownloader = e.downloader
     print(f'下载出现部分失败, 下载失败的章节: {downloader.download_failed_photo}, 下载失败的图片: {downloader.download_failed_image}')
@@ -151,6 +162,9 @@ for album_id, title in page:
 page = client.search_site(search_query='427413')
 album: JmAlbumDetail = page.single_album
 print(album.tags)
+
+# 按年份与月份筛选（双端均支持）；移动端另支持按最旧排序（ORDER_BY_OLD）
+page = client.search_site(search_query='东方', year=2025, month=1, order_by=JmMagicConstants.ORDER_BY_OLD)
 ```
 
 ## 搜索并下载本子
@@ -236,41 +250,61 @@ for page in client.forum_pagination_gen(page=1):
         print(f'本子 {comment.album_id} | {comment}')
 ```
 
+### 发表评论与回复
+
+登录后可以通过 `album_comment` 发表本子评论或回复指定评论（网页端 `JmHtmlClient` 与移动端 `JmApiClient` 均支持，统一返回 `JmAlbumCommentResp`）：
+
+```python
+# 发表主评论（需要先登录）
+resp = client.album_comment('438696', '不错')
+print(resp.cid, resp.msg)
+
+# 回复指定评论（传入被回复评论的 comment_id）
+reply_resp = client.album_comment('438696', '赞同', comment_id=resp.cid)
+print(reply_resp.cid, reply_resp.msg)
+```
+
 ## 登录
 
 登录可以下载某些特定本子，以及访问收藏夹、签到、查看本子的收藏与点赞状态。
 
-你可以使用代码或者插件来登录。
+你可以使用配置文件或者代码来登录。下面是最常用的两种方式；各入口何时登录、登录态写到哪里、旧写法如何迁移，请看 [登录指南](./17_login.md)。
 
 
-### 1、配置登录插件
+### 1、配置文件方式
 
 下载本子时推荐使用这种方式，简单直接。
 
 ```yaml
-plugins:
-  after_init:
-    - plugin: login
-      kwargs:
-        username: '你的用户名'
-        password: '你的密码'
+# op.yml
+auth:
+  username: '你的用户名'
+  password: '你的密码'
 ```
 
-配置以后，使用option下载/创建client都自带登录状态
+配置以后，使用 `option` 下载本子会自动带上登录状态：
 
 ```python
 from jmcomic import create_option_by_file, download_album
 
 option = create_option_by_file('op.yml')
 
-# 创建client会自动获得登录状态
-client = option.build_jm_client()
+# 因为配置了auth，download_album 内部会先自动登录，然后执行下载
+download_album([123, 456], option)
 
-# 下载本子，也会已登录状态下载
-download_album(123, option)
+# auth 配置实际是被这个方法调用的：option.login_with_option_auth()
+# 这个方法的效果是：option全局登录，让后续创建的 client 都自动带上登录态。
+# 你也可以单独调用该方法：
+# 1. option全局登录
+option.login_with_option_auth()
+
+# 2. 然后，创建的 client 都自带登录状态
+client = option.new_jm_client()
 ```
 
-### 2、代码写法
+### 2、代码方式
+
+如果不使用配置文件，也可以直接在代码中调用 `client.login()` 登录（仅对当前 `client` 生效）：
 
 ```python
 from jmcomic import JmOption
@@ -280,13 +314,14 @@ option = JmOption.default()
 # 创建一个新的client，此时是无登录状态的
 client = option.new_jm_client()
 
-# 登录
+# 仅当前 client 登录
 client.login('你的用户名', '你的密码')
 
 # 后续使用这个 client 时，就是带上登录状态的了
 album = client.get_album_detail(123)
 print(f'本子 {album.title}，是否收藏: {album.is_favorite}，是否点赞: {album.liked}')
 ```
+
 
 ## 获取收藏夹
 
@@ -319,7 +354,7 @@ from jmcomic import *
 
 option = JmOption.default()
 client = option.new_jm_client()
-client.login('用户名', '密码')  # 也可以使用login插件/配置cookies
+client.login('用户名', '密码')  # 也可以在 option.yml 中配置 auth
 
 # 遍历全部收藏的所有页
 for page in client.favorite_folder_gen():  # 如果你只想获取特定收藏夹，需要添加folder_id参数
@@ -344,14 +379,40 @@ page = client.favorite_folder(page=1,
 
 ### 添加与取消收藏
 
-支持直接通过本子 ID 添加或取消收藏：
+支持直接通过本子 ID（数字、数字字符串或 `JM` 前缀）添加或取消收藏：
 
 ```python
-# 把本子加入收藏
+# 把本子加入默认收藏
 client.add_favorite_album('438696')
+
+# 把本子直接加入指定收藏夹（传入真实收藏夹 FID）
+client.add_favorite_album('438696', folder_id='你的收藏夹FID')
 
 # 从收藏夹移除本子
 client.delete_favorite_album('438696')
+```
+
+### 收藏夹管理（新建 / 改名 / 移动 / 删除）
+
+网页端与移动端客户端均支持完整的收藏夹管理操作（需先登录；网页端若复用 cookies 未调 `login()`，可额外传入 `username`）：
+
+```python
+# 1. 新建收藏夹（创建接口不返回 FID，可随后查 favorite_folder 获取）
+client.create_favorite_folder('想看的本子')
+
+# 查询刚刚创建的收藏夹 FID
+page = client.favorite_folder(page=1)
+fid = next(fid for fid, name in page.iter_folder_id_name() if name == '想看的本子')
+
+# 2. 重命名收藏夹
+client.rename_favorite_folder(fid, '待下载')
+
+# 3. 将已收藏的本子移动到指定收藏夹（目标必须是真实 FID，服务端不接受 '0'）
+client.move_favorite_album('438696', fid)
+
+# 4. 删除空收藏夹（服务端要求收藏夹内无漫画，需先移出或取消收藏夹内本子）
+client.delete_favorite_album('438696')
+client.delete_favorite_folder(fid)
 ```
 
 ## 每日签到与打卡日历
@@ -362,7 +423,7 @@ from jmcomic import *
 client = JmOption.default().build_jm_client()
 
 # 先登录（打卡和获取签到日历都需要登录）
-client.login('你的用户名', '你的密码')  # 也支持在 option.yml 中启用自动登录插件
+client.login('你的用户名', '你的密码')  # 也支持在 option.yml 中配置 auth
 
 # 获取当月每日签到与打卡日历信息（包含已签到、漏签等个人签到记录）
 daily_resp = client.get_daily()
@@ -379,6 +440,44 @@ try:
         print(f'今日重复签到: {checkin_resp.msg}')
 except JmcomicException as e:
     print(f'签到失败: {e}')
+
+# 移动端另支持按日期补签（网页端不支持 date 参数）
+# checkin_resp = client.daily_checkin(date='2026-12-01')
+```
+
+## 点赞、观看历史、追更与个人资料
+
+登录后，除收藏夹与签到外，还可以通过 `client` 直接使用以下常用账号能力（同步与异步均支持）：
+
+```python
+from jmcomic import *
+
+client = JmOption.default().new_jm_client()
+client.login('你的用户名', '你的密码')
+
+# --- 只读查询（可直接运行，不会修改账号状态） ---
+
+# 查看观看历史（支持 watch_list_gen 自动翻页）
+history_page: JmWatchListPage = client.watch_list(page=1)
+for aid, title in history_page:
+    print(aid, title)
+
+# 查看追更列表（支持 album_tracking_gen 自动翻页）
+tracking_page: JmTrackingPage = client.album_tracking(page=1)
+
+# 查看个人资料（只读，自动剔除密码字段；两端返回字段以各自站点为准）
+profile: dict = client.get_user_profile()
+
+# 仅移动端 API 支持的只读查询：查询系列作品追更状态（单本固定返回 False）、查看收藏标签
+# tracked: bool = client.is_album_tracked('427413')
+# tags: list = client.get_favorite_tags()
+
+# --- 写操作（会修改账号状态，按需取消注释调用） ---
+# client.like_album('427413')                                  # 本子点赞
+# client.delete_watch_list('427413')                           # 移除观看历史
+# client.toggle_album_tracking('427413')                       # 切换追更（仅移动端 API）
+# client.update_favorite_tags('純愛', action='add')            # 收藏/移除标签（仅移动端 API）
+# client.delete_comment(comment_id='123456', album_id='427413')  # 删除评论（仅移动端 API）
 ```
 
 ## 分类 / 排行榜
@@ -403,6 +502,7 @@ cl = op.new_jm_client()
 # 调用分类接口
 # 根据下面的参数，这个调用的意义就是：
 # 在全部分类下，选择所有时间范围，按观看数排序后，获取第一页的本子
+# 网页端与移动端均支持传入 sub_category 筛选副分类（如 category=CATEGORY_DOUJIN, sub_category=SUB_DOUJIN_CHINESE）
 page: JmCategoryPage = cl.categories_filter(
     page=1,
     time=JmMagicConstants.TIME_ALL,  # 时间选择全部，具体可以写什么请见JmMagicConstants
@@ -442,6 +542,37 @@ try:
 except StopIteration:
     pass
 
+```
+
+## 每周必看、连载更新与热门发现
+
+除常规分类与排行榜外，`client` 还支持直接拉取禁漫的官方专题与日常发现内容（同步与异步均支持）：
+
+```python
+from jmcomic import *
+
+client = JmOption.default().new_jm_client()
+
+# 1. 每周必看（注意与按近7天观看量排行的 week_ranking 周榜区分）
+week_info = client.get_week()  # 获取全部期数（categories）与分栏（type: manga / another）
+latest_week: JmWeekPage = client.week_filter(week_type=JmMagicConstants.WEEK_TYPE_MANGA)
+for aid, title in latest_week:
+    print(aid, title)
+
+# 2. 每周连载更新（date='0' 为已完结，'1'~'7' 为周一至周日；ser_type 可选 all / manga / hanman）
+ser_page: JmSerializationPage = client.serialization(
+    date=JmMagicConstants.SERIALIZATION_DATE_FINISHED,
+    ser_type=JmMagicConstants.SERIALIZATION_TYPE_ALL,
+    page=1,
+)
+
+# 3. 热门搜索标签与最新更新
+hot_words: list = client.hot_tags()
+latest_page: JmSearchPage = client.latest(page=1)
+
+# 4. 以下仅移动端 API 支持：实时分类目录与随机推荐
+categories_meta: dict = client.get_categories()
+recommend_page: JmSearchPage = client.random_recommend()
 ```
 
 ## 高级搜索（分类/副分类）
@@ -534,11 +665,103 @@ cl = JmApiClient(
 ```
 
 
+## 取消下载
+
+> 如果你想中途取消下载，最简单粗暴的方式是直接杀死进程，比如 `ctrl+c`，关闭终端窗口 等
+> 
+> 但是在 GUI、Web服务这类场景里，就不适合这么关闭。 
+> 
+> 于是，jmcomic 提供了一种优雅停止的写法，可以使用 `DownloadControl` 这个类。
+> 
+> 这种写法更加可控：
+> 
+> - **不影响主程序**：只停当前下载，GUI 界面或 Web 服务依然正常运作。
+> - **多任务统一取消**：多个本子一起下载时，可以被统一取消。
+> - **可携带取消理由**：调用 `cancel()` 传入的原因可以直接捕获，方便做提示和日志。
+
+写法就两步：
+
+1. 创建 DownloadControl 对象，传入任务上下文
+2. 调用 DownloadControl 类的 cancel() 方法
+
+```python
+from threading import Thread
+from time import sleep
+from jmcomic import DownloadCancelledException, DownloadControl, download_album, jm_task_context
+
+# 创建取消控制器
+my_control = DownloadControl()
+
+def run_download():
+    try:
+        # 使用 with jm_task_context 创建任务上下文，并传入 control 参数
+        with jm_task_context(control=my_control):
+            # 支持传入单个本子或多个本子列表；多本子时中途取消会统一停止
+            download_album(['123456', '789012', '345678'])
+    except DownloadCancelledException as e:
+        print(f'下载已取消: {e.reason}')
+        # 可直接从异常对象读取已完成成果与未完成的 ID
+        print(f'已完成本子: {[res.album.id for res in e.completed_results]}')
+        print(f'未完成本子: {e.unfinished_ids}')
+
+# 使用单独的下载线程执行下载
+# 主线程负责取消
+t = Thread(target=run_download)
+t.start()
+
+# 模拟一段时间后，需要取消下载
+sleep(2)
+# 可以传入取消原因，下载线程可通过上面的 e.reason 获取
+my_control.cancel("不想要了，取消掉吧") 
+# 等待下载线程结束
+t.join()
+```
+
+### 进阶：连用取消控制、共享线程池与任务上下文
+
+若需同时**控制取消**、**限制并发（共享线程池）**与**绑定任务ID（日志追踪）**，使用 Python 原生复合 `with` 语法即可：
+
+```python
+from threading import Thread
+from time import sleep
+from jmcomic import (
+    download_album,
+    DownloadCancelledException,
+    DownloadControl,
+    JmSyncRuntime,
+    jm_task_context,
+)
+
+# 1. 创建取消控制器
+control = DownloadControl()
+
+def run_download():
+    try:
+        # 2. 复合使用三项功能：
+        #    - JmSyncRuntime: 管理并发线程池，退出 with 作用域自动关闭并回收所有线程
+        #    - jm_task_context: 绑定取消控制器 control 与业务追踪字段 task_id 到当前调用栈
+        with JmSyncRuntime(image_workers=10) as rt, jm_task_context(control=control, task_id='task_001'):
+            download_album(['123456', '789012'])
+    except DownloadCancelledException as e:
+        print(f'下载已取消: {e.reason}')
+        print(f'已完成本子: {[res.album.id for res in e.completed_results]}')
+        print(f'未完成本子: {e.unfinished_ids}')
+
+# 在子线程中执行下载任务
+t = Thread(target=run_download)
+t.start()
+
+# 模拟 2 秒后外部触发取消
+sleep(2)
+control.cancel("用户主动取消下载")
+t.join()
+```
+
 ## 下载返回值
 
 `download_album` 和 `download_photo` 下载完成后，单个 ID 返回 `DownloadResult`，多个 ID 返回 `BatchResult`。
 
-从 `result.detail` 可以取得下载的本子/章节的实体类：
+从 `DownloadResult` 的 `detail` 字段可以取得下载的本子/章节的实体类：
 
 ```python
 from jmcomic import download_album, download_photo
@@ -638,24 +861,26 @@ print('长图导出文件:', png_filepath_list)
 
 ### 批量下载的返回值
 
-传入多个 ID 时，返回值是 `BatchResult`。每一项成功下载对应一个 `DownloadResult`，失败任务则记录在 `failed` 中：
+传入多个 ID 时，返回值是 `BatchResult`，通过这个对象可以取得成功和失败的下载结果：
 
 <details markdown="1">
 <summary>完整示例：处理批量下载结果</summary>
 
 ```python
-from jmcomic import download_album
+from jmcomic import download_album, DownloadResult
 
 # 同时下载多个本子
 batch_result = download_album(['123', '456', '789'])
 
-# BatchResult 继承 set，成功结果没有输入顺序保证
+# BatchResult 按输入顺序保存成功结果，直接遍历只遍历成功结果；也支持 batch_result['123'] 按车号检索
 for result in batch_result:
+    result: DownloadResult
+    # result 的用法同上    
     album = result.detail
-    # 通过实体 ID 识别当前结果，不要用遍历位置对应输入列表
     print(f'JM{album.id} 下载到: {album.save_path}')
 
-# failed 的键是下载失败的 ID，值是记录失败原因的异常对象
+# failed 负责存放失败的下载结果，类型是dict
+# key是下载失败的 ID，value是记录失败原因的异常对象
 for album_id, error in batch_result.failed.items():
     print(f'JM{album_id} 下载失败: {error}')
 
@@ -666,7 +891,8 @@ print('是否全部成功:', batch_result.all_succeeded)
 
 </details>
 
-下载单个 ID 时，请求本子失败会直接抛出异常；如果只有部分章节或图片失败，会在任务结束后汇总抛出 `PartialDownloadFailedException`，此时不会返回 `DownloadResult`。批量下载则继续执行其他任务，并把失败项集中放进 `batch_result.failed`。
+---
+
 
 ### 速查表
 
@@ -681,6 +907,9 @@ print('是否全部成功:', batch_result.all_succeeded)
 | 查看单个 ID 下载的完整时间 | `result.duration` |
 | 定位本子、章节或图片的内部处理慢点 | 对应实体的 `duration` |
 | 检查批量下载失败项 | `batch_result.failed` |
+| 实时监听单图下载失败 | 继承 `JmDownloader` / `JmAsyncDownloader` 并覆写 `on_image_failed(self, image, error)`（异步需 `async def`） |
+| 仅计算图片路径不建目录 | `option.decide_image_filepath(image, ensure_exists=False)` |
+| 开启图片原子写盘防坏图 | 设置 `JmModuleConfig.FLAG_ATOMIC_SAVE_IMAGE = True`（默认 `False`） |
 
 <details markdown="1">
 <summary>兼容旧版本的返回值解包写法</summary>

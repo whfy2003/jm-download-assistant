@@ -34,7 +34,7 @@ def default_install_dir():
 
 
 UNINSTALL_KEY = r'Software\Microsoft\Windows\CurrentVersion\Uninstall\JM下载助手'
-APP_VERSION = '1.2'
+APP_VERSION = '2.1'
 
 # 升级时保留的文件：配置与用户数据都不能动
 PRESERVE_NAMES = {'settings.json', 'jm_log.txt', 'jm_fav_log.txt'}
@@ -107,33 +107,6 @@ def write_settings(target, dl, fav, merge=True):
         return False
 
 
-def remove_program_files(target, log=None):
-    """
-    升级前清掉旧的程序文件，避免 PyInstaller 的 _internal 里残留旧依赖。
-    只删 exe 与 _internal，settings.json / 漫画 / 收藏 / downloads 一律不动。
-    """
-    log = log or (lambda t: None)
-    problems = []
-
-    internal = os.path.join(target, '_internal')
-    if os.path.isdir(internal):
-        log('正在清理旧版程序组件…')
-        try:
-            shutil.rmtree(internal)
-        except Exception as e:
-            problems.append('_internal：%s' % e)
-
-    exe = os.path.join(target, EXE_NAME)
-    if os.path.isfile(exe):
-        try:
-            os.remove(exe)
-        except Exception as e:
-            problems.append('%s：%s' % (EXE_NAME, e))
-
-    return problems
-
-
-
 def register_uninstall(target):
     """在系统「设置 → 应用」里登记，使其能像普通软件一样卸载。"""
     import winreg
@@ -192,6 +165,50 @@ def write_uninstall_cmd(target):
 # ---------------------------------------------------------------------------
 # 安装动作
 # ---------------------------------------------------------------------------
+def install_program(target, dl, fav, progress):
+    """Stage first. Never replace existing user configuration or data."""
+    import tempfile
+    from pathlib import Path
+    dest = Path(target)
+    dest.mkdir(parents=True, exist_ok=True)
+    config = dest / 'settings.json'
+    if config.exists():
+        old = read_settings_of(target)
+        dl = old.get('pdf_dir') or dl
+        fav = old.get('fav_dir') or fav
+    for folder in (dl, fav):
+        os.makedirs(folder, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix='.jm-stage-', dir=target) as tmp:
+        count = copy_files(tmp, progress)
+        stage = Path(tmp)
+        if not (stage / EXE_NAME).is_file() or not (stage / '_internal').is_dir():
+            raise RuntimeError('安装包缺少程序文件')
+        if not config.exists() and not write_settings(tmp, dl, fav, merge=False):
+            raise RuntimeError('无法创建设置文件')
+        backup = Path(tempfile.mkdtemp(prefix='.jm-backup-', dir=target))
+        moved, installed = [], []
+        try:
+            for item in sorted(stage.iterdir(), key=lambda p: p.name != EXE_NAME):
+                out = dest / item.name
+                if out.exists():
+                    out.rename(backup / item.name)
+                    moved.append(out)
+                item.rename(out)
+                installed.append(out)
+        except Exception as exc:
+            try:
+                for out in reversed(installed):
+                    out.rename(stage / out.name)
+                for out in reversed(moved):
+                    (backup / out.name).rename(out)
+            except Exception as restore_error:
+                raise RuntimeError(f'自动回退失败，旧组件保存在 {backup}') from restore_error
+            raise RuntimeError(f'替换失败，已回退。请退出旧版服务后重试。{exc}') from exc
+        if not moved:
+            backup.rmdir()
+        return count
+
+
 def copy_files(target, progress):
     """把内嵌的程序文件复制到安装目录。"""
     os.makedirs(target, exist_ok=True)
@@ -269,18 +286,7 @@ def silent_install(argv):
     print('[%s] 下载目录 : %s' % (tag, dl))
     print('[%s] 收藏目录 : %s' % (tag, fav))
 
-    if upgrade:
-        problems = remove_program_files(target, print)
-        if problems:
-            print('[静默更新] 失败：旧版本可能仍在运行，请先关闭程序')
-            for p in problems:
-                print('   ! ' + p)
-            return 2
-
-    count = copy_files(target, lambda frac, text: None)
-    write_settings(target, dl, fav, merge=upgrade)
-    os.makedirs(dl, exist_ok=True)
-    os.makedirs(fav, exist_ok=True)
+    count = install_program(target, dl, fav, lambda frac, text: None)
 
     if shortcut:
         create_shortcut(os.path.join(target, EXE_NAME), target)
@@ -434,28 +440,7 @@ def main():
         try:
             progress(0.02, '正在检查目标位置…')
 
-            if upgrade:
-                progress(0.05, '正在清理旧版程序组件…')
-                problems = remove_program_files(target)
-                if problems:
-                    raise RuntimeError(
-                        '旧版本可能还在运行，请先关闭「%s」窗口后再试。\n\n%s'
-                        % (APP_NAME, '\n'.join(problems)))
-            elif os.path.isdir(target):
-                existing = os.listdir(target)
-                if existing and EXE_NAME not in existing and not any(
-                        n.lower().startswith('jm') for n in existing):
-                    # 目录非空且看起来不是本程序，交给主线程询问
-                    state['conflict'] = True
-
-            progress(0.15 if upgrade else 0.05, '正在复制程序文件…')
-            count = copy_files(target, progress)
-
-            progress(0.9, '正在写入配置…')
-            # 升级时 merge=True：只更新两个目录，AVS 等其它设置原样保留
-            write_settings(target, dl, fav, merge=upgrade)
-            os.makedirs(dl, exist_ok=True)
-            os.makedirs(fav, exist_ok=True)
+            count = install_program(target, dl, fav, progress)
 
             if shortcut:
                 progress(0.95, '正在创建桌面快捷方式…')

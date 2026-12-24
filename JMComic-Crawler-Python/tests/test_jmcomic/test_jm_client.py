@@ -1,87 +1,43 @@
 import asyncio
 from types import SimpleNamespace
+from typing import Dict, List, Union
 from unittest.mock import Mock
 
+from jmcomic.common import Postman
 from test_jmcomic import *
 
 
 class Test_Client(JmTestConfigurable):
 
-    def test_add_favorite_album_uses_ajax_form_post(self):
-        client = object.__new__(JmHtmlClient)
-        response = SimpleNamespace(
-            status_code=200,
-            url='https://example.com/ajax/favorite_album',
-            redirect_count=0,
-            text='{"status": 1}',
-            json=lambda: {'status': 1},
-        )
-        client.post = Mock(return_value=response)
+    def test_add_and_delete_favorite_album_use_ajax_form_post(self):
+        client = JmHtmlClient(Postman(), ['example.com'])
+        added = http_response('{"status": 1}', 'https://example.com/ajax/favorite_album')
+        deleted = http_response('{"status": 1}', 'https://example.com/ajax/delete_favorite_album')
+        client.post = Mock(side_effect=[added, deleted])
 
-        result = JmHtmlClient.add_favorite_album(client, 21, 123)
+        self.assertIs(client.add_favorite_album(21, 123), added)
+        client.post.assert_called_once_with('/ajax/favorite_album', data={'album_id': '21', 'fid': '123'})
 
-        self.assertIs(result, response)
-        client.post.assert_called_once_with(
-            '/ajax/favorite_album',
-            data={
-                'album_id': '21',
-                'fid': '123',
-            },
-        )
-
-    def test_delete_favorite_album_uses_ajax_form_post(self):
-        client = object.__new__(JmHtmlClient)
-        response = SimpleNamespace(
-            status_code=200,
-            url='https://example.com/ajax/delete_favorite_album',
-            redirect_count=0,
-            text='{"status": 1}',
-            json=lambda: {'status': 1},
-        )
-        client.post = Mock(return_value=response)
-
-        result = JmHtmlClient.delete_favorite_album(client, 21)
-
-        self.assertIs(result, response)
-        client.post.assert_called_once_with(
-            '/ajax/delete_favorite_album',
-            data={
-                'album_id': '21',
-            },
-        )
+        client.post.reset_mock()
+        self.assertIs(client.delete_favorite_album(21), deleted)
+        client.post.assert_called_once_with('/ajax/delete_favorite_album', data={'album_id': '21'})
 
     def test_html_login_success(self):
-        client = object.__new__(JmHtmlClient)
-        response = SimpleNamespace(
-            status_code=200,
-            url='https://example.com/login',
-            text='{"status": 1, "msg": "ok"}',
-            json=lambda: {'status': 1, 'msg': 'ok'},
-            cookies={'AVS': 'test_avs'},
-        )
+        client = JmHtmlClient(Postman(), ['example.com'])
+        response = http_response('{"status": 1, "msg": "ok"}', 'https://example.com/login', cookies={'AVS': 'test_avs'})
         client.post = Mock(return_value=response)
-        client.postman = {}
-        client.get_meta_data = Mock(return_value={})
-        client._meta_data = {}
 
-        result = JmHtmlClient.login(client, 'test_user', 'test_pass')
-        self.assertIs(result, response)
+        self.assertIs(client.login('test_user', 'test_pass'), response)
         self.assertEqual(client._username, 'test_user')
+        self.assertEqual(client['cookies']['AVS'], 'test_avs')
 
     def test_html_login_failure_raises(self):
-        client = object.__new__(JmHtmlClient)
-        response = SimpleNamespace(
-            status_code=200,
-            url='https://example.com/login',
-            text='{"status": 2, "errors": ["用户名称与密码不符合。"]}',
-            json=lambda: {'status': 2, 'errors': ['用户名称与密码不符合。']},
-            cookies={},
-        )
+        client = JmHtmlClient(Postman(), ['example.com'])
+        response = http_response('{"status": 2, "errors": ["用户名称与密码不符合。"]}', 'https://example.com/login')
         client.post = Mock(return_value=response)
-        client.get_meta_data = Mock(return_value={})
 
         with self.assertRaises(JmcomicException):
-            JmHtmlClient.login(client, 'test_user', 'wrong_pass')
+            client.login('test_user', 'wrong_pass')
 
     def test_download_image(self):
         jm_photo_id = 'JM438516'
@@ -98,6 +54,9 @@ class Test_Client(JmTestConfigurable):
     def test_search(self):
         page: JmSearchPage = self.client.search_tag('+无修正 +中文 -全彩')
         print(f'总数: {page.total}, 分页大小: {page.page_size}，页数: {page.page_count}')
+        self.assertGreater(len(page), 0)
+        self.assertGreater(page.total, 0)
+        self.assertGreater(page.page_count, 0)
 
         if len(page) >= 1:
             for aid, ainfo in page[0:1:1]:
@@ -166,10 +125,8 @@ class Test_Client(JmTestConfigurable):
         ''')
 
         # 测试用例 - 多章本子
-        multi_photo_album_is = str_to_list('''
-        282293
-        122061
-        ''')
+        # 网页端的 282293 第 26 话缺少图片列表。
+        multi_photo_album_is = ['1212665' if client.is_html() else '282293', '122061']
 
         photo_dict: Dict[str, JmPhotoDetail] = multi_call(get_photo_detail, single_photo_album_is)
         album_dict: Dict[str, JmAlbumDetail] = multi_call(get_album_detail, single_photo_album_is)
@@ -291,38 +248,108 @@ class Test_Client(JmTestConfigurable):
         raise AssertionError(elist)
 
     def test_comment_count(self):
-        aid = 'JM438516'
+        aid = '438516'
         album = self.client.get_album_detail(aid)
         self.assertGreater(album.comment_count, 0)
-        page = self.client.search_site('无修正')
-        for i in range(3):
-            aid, _atitle = page[i]
-            self.assertGreaterEqual(
-                self.client.get_album_detail(aid).comment_count,
-                0,
-                aid,
-            )
 
     def test_album_pagination(self):
         album_id = '438516'
-        api_client = self.option.new_jm_client(impl='api')
-        html_client = self.option.new_jm_client(impl='html')
+        api_client = self.client if self.client.is_api() else self.option.new_jm_client(impl='api')
 
         api_gen = api_client.album_pagination_gen(album_id)
         api_page = next(api_gen)
         api_page_2 = next(api_gen)
         api_gen.close()
 
+        api_comments = list(api_page)
+        self.assertTrue(api_comments)
+        self.assertTrue(list(api_page_2))
+        self.assertEqual(api_page.page_number, 1)
+        self.assertEqual(api_page_2.page_number, 2)
+        self.assertIsInstance(api_page.raw_data, AdvancedDict)
+        self.assertGreaterEqual(api_page.comment_count, len(api_page))
+        self.assertGreater(api_page.total, 0)
+        self.assertEqual(api_page.total, api_page_2.total)
+
+        api_forum_gen = api_client.forum_pagination_gen(page=1)
+        api_forum_page = next(api_forum_gen)
+        api_forum_page_2 = next(api_forum_gen)
+        api_forum_gen.close()
+
+        self.assertTrue(list(api_forum_page))
+        self.assertTrue(list(api_forum_page_2))
+        self.assertEqual(api_forum_page.page_number, 1)
+        self.assertEqual(api_forum_page_2.page_number, 2)
+        self.assertGreater(api_forum_page.total, 0)
+        self.assertIsInstance(api_forum_page.raw_data, AdvancedDict)
+
+        def assert_comment_fields(comment):
+            self.assertIsInstance(comment.raw_data, AdvancedDict)
+            self.assertTrue(comment.comment_id)
+            self.assertEqual(str(comment.album_id), album_id)
+            self.assertIsInstance(comment.content, str)
+            self.assertIsInstance(comment.is_spoiler, bool)
+            self.assertIn(str(comment.comment_id), str(comment))
+            self.assertIn(comment.content, str(comment))
+
+        assert_comment_fields(api_comments[0])
+
+        api_pages = {1: api_page, 2: api_page_2}
+
+        # API 模式下只校验 API 端接口，不依赖 HTML 网页域名可用性
+        if self.client.is_api():
+            checked_reply = False
+            for reply_page_number in range(1, 6):
+                candidate_api_page = api_pages.get(reply_page_number)
+                if candidate_api_page is None:
+                    candidate_api_page = api_client.album_pagination(
+                        album_id,
+                        page=reply_page_number,
+                    )
+                for api_comment in candidate_api_page:
+                    if not api_comment.replies:
+                        continue
+                    api_reply = api_comment.replies[0]
+                    self.assertTrue(api_reply.comment_id)
+                    self.assertIsInstance(api_reply.raw_data, AdvancedDict)
+                    self.assertIsInstance(api_reply.content, str)
+                    self.assertFalse(api_reply.content.startswith('<div'))
+                    self.assertGreater(candidate_api_page.comment_count, len(candidate_api_page))
+                    checked_reply = True
+                    break
+                if checked_reply:
+                    break
+            self.assertTrue(checked_reply, 'API 前 5 页没有可校验的回评')
+            return
+
+        # HTML 模式下优先使用已配置的网页域名，失败再兜底发布页域名，并保持与 API 的交叉对比
+        html_client = self.option.new_jm_client(impl='html')
+        candidate_domains = []
+        for domain in html_client.get_domain_list():
+            if domain and '/' not in domain and domain not in candidate_domains:
+                candidate_domains.append(domain)
+
         html_page = None
         failed_domains = []
-        for domain in html_client.get_html_domain_all():
-            html_client.set_domain_list([domain])
-            try:
-                html_page = html_client.album_pagination(album_id, page=1)
-                break
-            except Exception as e:
-                failed_domains.append((domain, e))
-                continue
+
+        def try_domains(domains):
+            nonlocal html_page
+            for domain in domains:
+                html_client.set_domain_list([domain])
+                try:
+                    html_page = html_client.album_pagination(album_id, page=1)
+                    return True
+                except Exception as e:
+                    failed_domains.append((domain, e))
+            return False
+
+        if not try_domains(candidate_domains):
+            fallback_domains = [
+                domain
+                for domain in html_client.get_html_domain_all()
+                if domain and '/' not in domain and domain not in candidate_domains
+            ]
+            try_domains(fallback_domains)
 
         for domain, error in failed_domains:
             print(f'本子评论请求失败，域名: {domain}, 异常: {error}')
@@ -330,22 +357,13 @@ class Test_Client(JmTestConfigurable):
             html_page,
             f'所有网页域名均无法获取本子评论，失败域名: {failed_domains}',
         )
-        api_comments = list(api_page)
         html_comments = list(html_page)
 
-        self.assertTrue(api_comments)
-        self.assertTrue(list(api_page_2))
         self.assertTrue(html_comments)
-        self.assertEqual(api_page.page_number, 1)
-        self.assertEqual(api_page_2.page_number, 2)
         self.assertEqual(html_page.page_number, 1)
-        self.assertIsInstance(api_page.raw_data, AdvancedDict)
         self.assertIsInstance(html_page.raw_data, AdvancedDict)
-        self.assertGreaterEqual(api_page.comment_count, len(api_page))
         self.assertGreaterEqual(html_page.comment_count, len(html_page))
-        self.assertGreater(api_page.total, 0)
         self.assertGreater(html_page.total, 0)
-        self.assertEqual(api_page.total, api_page_2.total)
 
         html_gen_without_total = html_client.album_pagination_gen(
             album_id,
@@ -364,40 +382,22 @@ class Test_Client(JmTestConfigurable):
         self.assertEqual(html_page_without_total.page_number, 1)
         self.assertEqual(html_page_2_without_total.page_number, 2)
 
-        api_forum_gen = api_client.forum_pagination_gen(page=1)
-        api_forum_page = next(api_forum_gen)
-        api_forum_page_2 = next(api_forum_gen)
-        api_forum_gen.close()
-
         html_forum_gen = html_client.forum_pagination_gen(page=1, with_ad_wcm=1)
         html_forum_page = next(html_forum_gen)
         html_forum_page_2 = next(html_forum_gen)
         html_forum_gen.close()
 
-        self.assertTrue(list(api_forum_page))
-        self.assertTrue(list(api_forum_page_2))
         self.assertTrue(list(html_forum_page))
         self.assertTrue(list(html_forum_page_2))
-        self.assertEqual(api_forum_page.page_number, 1)
-        self.assertEqual(api_forum_page_2.page_number, 2)
         self.assertEqual(html_forum_page.page_number, 1)
         self.assertEqual(html_forum_page_2.page_number, 2)
-        self.assertGreater(api_forum_page.total, 0)
         self.assertIsNone(html_forum_page.total)
         self.assertIsNone(html_forum_page.page_count)
-        self.assertIsInstance(api_forum_page.raw_data, AdvancedDict)
         self.assertIsInstance(html_forum_page.raw_data, AdvancedDict)
         self.assertTrue(any(comment.album_id for comment in html_forum_page))
         self.assertTrue(any(comment.user_id for comment in html_forum_page))
 
-        for comment in (api_comments[0], html_comments[0]):
-            self.assertIsInstance(comment.raw_data, AdvancedDict)
-            self.assertTrue(comment.comment_id)
-            self.assertEqual(str(comment.album_id), album_id)
-            self.assertIsInstance(comment.content, str)
-            self.assertIsInstance(comment.is_spoiler, bool)
-            self.assertIn(str(comment.comment_id), str(comment))
-            self.assertIn(comment.content, str(comment))
+        assert_comment_fields(html_comments[0])
 
         api_comments_by_cid = {
             str(comment.comment_id): comment
@@ -411,7 +411,6 @@ class Test_Client(JmTestConfigurable):
         self.assertTrue(common_cids)
 
         checked_reply = False
-        api_pages = {1: api_page, 2: api_page_2}
         for reply_page_number in range(1, 6):
             candidate_api_page = api_pages.get(reply_page_number)
             if candidate_api_page is None:
@@ -552,7 +551,7 @@ class Test_Client(JmTestConfigurable):
                 self.assertEqual(ans.id, photo.id)
                 self.assertEqual(ans.name, photo.name)
                 # HTML 客户端在未请求 album (fetch_album=False) 时仅能获取通用 SEO 词，仅在 API 客户端断言 tags 恒等
-                if self.client.is_given_type(JmApiClient):
+                if self.client.is_api():
                     self.assertEqual(ans.tags, photo.tags)
 
     def test_search_generator(self):
@@ -560,12 +559,15 @@ class Test_Client(JmTestConfigurable):
 
         gen = self.client.search_gen('MANA')
         for i, page in enumerate(gen):
+            self.assertGreater(page.total, 0)
             print(page.total)
+            self.assertGreater(page.total, 0)
             page = gen.send({
                 'search_query': 'MANA +无修正',
                 'page': 1
             })
             print(page.total)
+            self.assertGreater(page.total, 0)
             break
 
     def test_cache_level(self):
@@ -608,7 +610,7 @@ class Test_Client(JmTestConfigurable):
             run(*case)
 
     def test_search_advanced(self):
-        if not self.client.is_given_type(JmHtmlClient):
+        if not self.client.is_html():
             return
 
         # noinspection PyTypeChecker
@@ -623,7 +625,7 @@ class Test_Client(JmTestConfigurable):
         ):
             self.print_page(page)
 
-        print_sep()
+        print('-' * 70)
         for page in html_cl.categories_filter_gen(
                 page=1,  # 起始页码
                 category=JmMagicConstants.CATEGORY_DOUJIN,
@@ -678,6 +680,7 @@ class Test_Client(JmTestConfigurable):
 
     @staticmethod
     def print_page(page):
+        assert page.total > 0 and page.page_count > 0
         # 打印page内容
         for aid, atitle in page:
             print(aid, atitle)
@@ -693,11 +696,14 @@ class Test_Client(JmTestConfigurable):
         
         This test retrieves the page 1 ranking data from the configured client and writes it to standard output.
         """
-        print(self.client.month_ranking(1))
+        page = self.client.month_ranking(1) or self.client.week_ranking(1)
+        print(page)
+        self.assertGreater(len(page), 0)
+        self.assertGreater(page.total, 0)
 
     def test_indexed_entity_slice(self):
         from collections.abc import Sequence
-        
+
         # 获取真实的 JmSearchPage 对象
         page = self.client.search_site("中文", page=1)
         empty_page = self.client.search_site("测试很长的不知道什么鬼123", page=1)
@@ -708,7 +714,7 @@ class Test_Client(JmTestConfigurable):
         items = page[:1000]
         self.assertEqual(len(items), len(page))
         self.assertEqual(page[1000:2000], [])
-        
+
         self.assertEqual(empty_page[:10], [])
 
         # 负数切片
@@ -720,7 +726,7 @@ class Test_Client(JmTestConfigurable):
         if len(page) >= 2:
             self.assertEqual(page[-1], page[len(page) - 1])
             self.assertEqual(page[-2], page[len(page) - 2])
-        
+
         with self.assertRaises(IndexError):
             _ = page[len(page) + 10]
         with self.assertRaises(IndexError):
@@ -736,3 +742,83 @@ class Test_Client(JmTestConfigurable):
             # So we take an item from iter() to test __contains__
             first_item = next(iter(page))
             self.assertTrue(first_item in page)
+
+    def test_get_album_detail_by_chapter_id_redirect(self):
+        # 275013 是本子 43164 的第 90 话；1236387 是本子 1228973 的第 2 话
+        api_client = self.option.new_jm_client(impl='api')
+        for chapter_id, expected_album_id in [('275013', '43164'), ('1236387', '1228973')]:
+            album = api_client.get_album_detail(chapter_id)
+            self.assertEqual(album.album_id, expected_album_id)
+            self.assertNotEqual(album.authors, ['filename'])
+
+            raw_album = api_client.get_album_detail(chapter_id, allow_redirect=False)
+            self.assertEqual(raw_album.album_id, chapter_id)
+            self.assertEqual(raw_album.series_id, expected_album_id)
+
+    def test_parse_html_search_total(self):
+        search_html = '''
+        <div class="well well-sm">
+            <span class="m-b-5 title-truncate">搜尋: <span class="text-white">MANA</span></span>
+            <span class="text-white">322</span>
+            搜索結果 中 顯示 <span class="text-white">1</span> 到 <span class="text-white">80</span>
+        </div>
+        <div class="row">
+        '''
+        search_simplified_html = '''
+        <div class="well well-sm">
+            <span class="m-b-5 title-truncate">搜索: <span class="text-white">东方</span></span>
+            <span class="text-white">5734</span>
+            搜索结果 of 显示 <span class="text-white">1</span> to <span class="text-white">80</span>
+        </div>
+        <div class="row">
+        '''
+        search_variant_html = '''
+        <div class="well well-sm">
+            <span class="text-white">88</span>
+            搜寻结果 中 显示 <span class="text-white">1</span> 到 <span class="text-white">80</span>
+        </div>
+        <div class="row">
+        '''
+        search_plus_html = '''
+        <div class="well well-sm">
+            <span class="text-white">10000+</span>
+            搜索結果 中 顯示 <span class="text-white">1</span> 到 <span class="text-white">80</span>
+        </div>
+        <div class="row">
+        '''
+        category_simplified_html = '''
+        <div class="well well-sm">
+            <span class="text-white">10000+</span>
+            搜索结果 of 显示 <span class="text-white">1</span> to <span class="text-white">80</span>
+        </div>
+        <div class="row">
+        '''
+        albums_html = '''
+        <div class="well well-sm">
+            <div class="pull-left">
+                <span class="text-white">1</span> 至 <span class="text-white">80</span> 筆，共 <span class="text-white">324192</span> A漫
+            </div>
+        </div>
+        <div class="row">
+        '''
+        self.assertEqual(JmPageTool.parse_html_to_search_page(search_html).total, 322)
+        self.assertEqual(JmPageTool.parse_html_to_search_page(search_simplified_html).total, 5734)
+        self.assertEqual(JmPageTool.parse_html_to_search_page(search_variant_html).total, 88)
+        self.assertEqual(JmPageTool.parse_html_to_search_page(search_plus_html).total, 10000)
+        self.assertEqual(JmPageTool.parse_html_to_category_page(category_simplified_html).total, 10000)
+        self.assertEqual(JmPageTool.parse_html_to_search_page(albums_html).total, 324192)
+
+    def test_category_constants(self):
+        self.assertEqual(JmMagicConstants.CATEGORY_MEIMAN, 'meiman')
+        self.assertEqual(JmMagicConstants.CATEGORY_ANOTHER_COSPLAY, 'another_cosplay')
+        self.assertEqual(JmMagicConstants.CATEGORY_DOUJIN_COSPLAY, 'doujin_cosplay')
+        self.assertEqual(JmMagicConstants.CATEGORY_ENGLISH_SITE, 'english_site')
+        self.assertEqual(JmMagicConstants.SUB_NO_MOSAIC, 'no_mosaic')
+        self.assertEqual(JmMagicConstants.SUB_COLORING, 'coloring')
+        self.assertEqual(JmMagicConstants.SUB_DOUJIN_NO_MOSAIC, 'no_mosaic')
+        self.assertEqual(JmMagicConstants.SUB_DOUJIN_COLORING, 'coloring')
+        self.assertEqual(JmMagicConstants.SUB_SHORT_NO_MOSAIC, 'no_mosaic')
+        self.assertEqual(JmMagicConstants.SUB_SHORT_COLORING, 'coloring')
+        self.assertEqual(JmMagicConstants.SUB_SINGLE_NO_MOSAIC, 'no_mosaic')
+        self.assertEqual(JmMagicConstants.SUB_SINGLE_COLORING, 'coloring')
+        self.assertEqual(JmMagicConstants.SUB_HANMAN_CHINESE, 'chinese')

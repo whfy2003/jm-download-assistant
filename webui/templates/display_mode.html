@@ -1,0 +1,15 @@
+<div class="display-setting">
+  <label for="display-mode">显示模式</label>
+  <select class="input" id="display-mode">
+    <option value="auto">自动识别</option>
+    <option value="desktop">桌面模式</option>
+    <option value="tablet">平板模式</option>
+    <option value="mobile">手机模式</option>
+  </select>
+</div>
+<div class="display-setting core-prompt-setting">
+  <label for="core-update-prompt">下载核心更新提示</label>
+  <button type="button" id="core-update-prompt" class="switch" role="switch"
+          aria-checked="true" aria-describedby="core-prompt-note" disabled></button>
+  <small id="core-prompt-note">关闭后仍会检查更新，结果可在运行日志中查看。</small>
+</div>

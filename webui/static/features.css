@@ -1,0 +1,236 @@
+/* Shared desktop and mobile controls use the existing theme variables. */
+#queue-mode {
+  position:relative; display:grid; grid-template-columns:1fr 1fr; width:100%;
+  isolation:isolate; border:1px solid var(--border); padding:4px;
+  border-radius:var(--r-md); background:var(--bg-sunken); color:var(--text-secondary);
+  margin:0 0 16px; cursor:pointer; font:inherit;
+}
+#queue-mode:before {
+  content:""; position:absolute; inset:4px auto 4px 4px; width:calc(50% - 4px);
+  background:var(--bg-elevated); border-radius:calc(var(--r-md) - 3px);
+  box-shadow:var(--shadow-sm); z-index:-1; transition:transform .2s;
+}
+#queue-mode[aria-checked=true]:before {transform:translateX(100%)}
+#queue-mode span {padding:7px 0;font-size:14px;font-weight:600}
+#queue-mode[aria-checked=true] span:last-child,#queue-mode[aria-checked=false] span:first-child {color:var(--brand)}
+#queue-input.input {width:100%;height:116px;min-height:100px;resize:vertical;font:inherit;line-height:1.7;padding:12px 14px}
+.queue-caption,.queue-actions,.feed .card-head {display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.queue-caption {margin-bottom:12px}
+#queue-count,#queue-active,.online-link {color:var(--brand)}
+#queue-active:not(:empty),#repair-status:not(:empty),#queue-failures:not(:empty) {font-size:13px;margin:10px 0;overflow-wrap:anywhere}
+#repair-status,#queue-failures,#queue-cancel:not(:disabled){color:var(--danger)}
+#queue-items {padding:12px;display:flex;gap:10px;align-content:flex-start;flex-wrap:wrap;background:var(--bg);min-height:104px;max-height:300px;overflow:auto;border:1px solid var(--border);border-radius:var(--r-md);color:var(--text-secondary)}
+.queue-chip,.online-tag {background:var(--brand-soft);color:var(--brand);border:0;border-radius:var(--r-sm);font:inherit;cursor:pointer;max-width:100%;overflow-wrap:anywhere}
+.queue-chip {padding:7px 11px;cursor:grab;touch-action:none;user-select:none;transition:box-shadow .16s,transform .12s;font-variant-numeric:tabular-nums}
+.queue-chip.lifted {position:relative;z-index:2;transform:translateY(-3px) scale(1.08);box-shadow:var(--shadow-md);background:var(--brand);color:white;cursor:grabbing}
+#queue-panel .hint {margin:10px 0 16px}
+.queue-actions .btn {flex:1 1 120px;padding:0 10px}
+.m-body #queue-panel {margin:16px 0;padding:14px;background:var(--bg-elevated);border:1px solid var(--border);border-radius:var(--r-lg)}
+#view-online {max-width:1120px;margin:0 auto}
+.online-head {max-width:740px;margin:0 auto 22px;text-align:center}
+.online-bar {display:flex;align-items:center;padding:6px;border:1px solid var(--border-strong);background:var(--bg-elevated);border-radius:var(--r-lg);box-shadow:var(--shadow-sm)}
+.online-bar:focus-within {border-color:var(--brand);box-shadow:0 0 0 3px var(--brand-ring)}
+.online-bar input,.online-bar select,.online-link,.online-name,.online-poster {font:inherit;border:0;background:transparent;min-width:0}
+.online-bar input {flex:1;outline:none;padding:4px 16px;border-left:1px solid var(--border);font-size:15px;color:var(--text)}
+.online-bar select {margin:0 12px 0 8px;cursor:pointer;color:var(--text);background:var(--bg-elevated)}
+/* Search scope uses the same surface and selection colors as the navigation. */
+.search-scope {position:relative;flex:none}
+.scope-trigger,.scope-choice {
+  display:flex;align-items:center;justify-content:space-between;gap:10px;
+  border:0;border-radius:var(--r-md);background:transparent;color:var(--text);
+  font:inherit;font-size:15px;cursor:pointer;white-space:nowrap;
+}
+.scope-trigger {padding:0 14px 0 12px;min-height:38px;margin-right:6px}
+.scope-trigger::after {
+  content:"";width:7px;height:7px;border:solid currentColor;border-width:0 1.6px 1.6px 0;
+  transform:translateY(-2px) rotate(45deg);
+}
+.scope-trigger[aria-expanded=true] {background:var(--brand-soft);color:var(--brand)}
+.scope-trigger[aria-expanded=true]::after {transform:translateY(2px) rotate(225deg)}
+.scope-menu {
+  position:fixed;z-index:75;overscroll-behavior:contain;
+  width:144px;max-height:min(224px,55dvh);overflow:auto;padding:6px;text-align:left;
+  background:var(--bg-elevated);border:1px solid var(--border);border-radius:var(--r-lg);
+  box-shadow:var(--shadow-lg);
+}
+.scope-choice {min-height:42px;padding:0 14px;border-radius:var(--r-sm)}
+.scope-choice + .scope-choice {margin-top:3px}
+@media (hover:hover) {
+  .scope-choice:hover,.scope-trigger:hover {background:var(--surface-hover)}
+}
+.scope-choice[aria-selected=true] {background:var(--brand-soft);color:var(--brand);font-weight:600}
+.scope-choice[aria-selected=true]::after {
+  content:"";width:6px;height:11px;border:solid currentColor;
+  border-width:0 2px 2px 0;transform:translateY(-1px) rotate(45deg);
+}
+.scope-choice:focus-visible,.scope-trigger:focus-visible {outline:2px solid var(--brand);outline-offset:-2px}
+@media (pointer:coarse) {.scope-choice,.scope-trigger {min-height:44px}}
+@media (max-width:620px) {.scope-trigger {padding:0 9px;gap:8px;font-size:14px}}
+.online-bar .btn {padding:0 26px}
+.online-filter {margin-top:14px;font-size:13px;color:var(--text-secondary)}
+.online-filter summary {width:fit-content;margin:0 auto;cursor:pointer}
+.online-filter>div {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(140px,100%),1fr));gap:12px;margin-top:14px}
+.online-filter .input {min-width:0;width:100%;font-size:14px}
+#online-content {display:grid;grid-template-columns:minmax(0,1fr);gap:20px}
+.feed {container-type:inline-size;scroll-margin-top:12px}
+.feed .card-head {margin-bottom:16px}
+.feed .card-head h2 {font-size:17px}
+.feed-title {display:flex;align-items:center;gap:8px;min-width:0;flex-wrap:wrap}
+.feed-toggle {padding:2px 10px;font-size:12px}
+.online-books {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+.online-book {display:grid;grid-template-columns:76px minmax(0,1fr);gap:14px;align-items:center;padding:14px;background:var(--bg);border:1px solid var(--border);border-radius:var(--r-md);min-width:0}
+.online-poster,.online-cover {display:block;width:100%;height:108px;border-radius:var(--r-sm);object-fit:cover;background:var(--bg-sunken);cursor:pointer;padding:0}
+.online-info {min-width:0;display:flex;flex-direction:column;gap:8px;align-items:flex-start}
+.online-name,.online-link {cursor:pointer;text-align:left;padding:0;max-width:100%}
+.online-name {font-size:15px;line-height:1.55;font-weight:600;color:var(--text);display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere}
+.online-name:hover,.online-link:hover {color:var(--brand);text-decoration:underline}
+.online-byline,.online-tags,.online-related:not([hidden]),.online-pages:not(:empty) {display:flex;align-items:center;flex-wrap:wrap;gap:6px 9px;font-size:13px;color:var(--text-secondary)}
+.online-byline,.online-link {overflow-wrap:anywhere}
+.online-tag {font-size:12px;line-height:1.55;padding:3px 8px}
+.online-tag:hover {background:var(--brand);color:white}
+.online-related {margin:0 0 18px}
+.online-pages:not(:empty) {justify-content:center;margin-top:22px;gap:14px}
+.online-book {cursor:pointer;transition:border-color .18s}
+.online-book:is(:hover,:focus-within,.unfolded) {border-color:var(--brand)}
+.online-detail {color:var(--text-secondary)}
+.online-actions {position:relative;width:100%;min-height:54px;perspective:540px}
+.online-meta {display:grid;gap:8px;transition:opacity .16s}
+.online-actions .online-get {
+  position:absolute;inset:0;width:100%;height:100%;min-height:44px;
+  transform-origin:bottom;transform:rotateX(92deg);backface-visibility:hidden;
+  transition:transform .24s ease,opacity .18s;opacity:0;pointer-events:none;
+  font-size:14px;box-shadow:none;
+}
+.unfolded .online-meta {opacity:0}
+.unfolded .online-get {transform:rotateX(0deg);opacity:1;pointer-events:auto}
+@media(prefers-reduced-motion:reduce) {
+  .online-actions .online-get,.online-meta {transition:none}
+}
+@container (max-width:1050px) {
+  .online-books {grid-template-columns:1fr}
+  .online-book {grid-template-columns:86px minmax(0,1fr);gap:20px}
+  .online-cover,.online-poster {height:118px}
+}
+@container (max-width:500px) {
+  .online-book {grid-template-columns:72px minmax(0,1fr);gap:12px}
+  .online-cover,.online-poster {height:102px}
+  .online-poster {align-self:start}
+  .online-pages:not(:empty) {gap:8px}
+}
+@media(max-width:620px) {
+  .online-head {margin:0 auto 16px}
+  .online-bar .btn {padding:0 14px}
+  .online-bar input {font-size:14px;padding:4px 10px}
+  .online-bar select {margin:0 6px;font-size:14px}
+  .feed.card-pad {padding:14px}
+  .online-filter>div {grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media(prefers-reduced-motion:reduce){.queue-chip,#queue-mode:before{transition:none}}
+
+/* 推荐区展开：宽容器按每行 3 个展示，最多 3 行（9 张）；更窄的容器保持单列以便阅读 */
+@container (min-width:640px) {
+  .feed.feed-expanded .online-books {grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+}
+@container (min-width:640px) and (max-width:1050px) {
+  .feed.feed-expanded .online-book {grid-template-columns:56px minmax(0,1fr);gap:8px;padding:10px}
+  .feed.feed-expanded .online-cover,.feed.feed-expanded .online-poster {height:84px}
+}
+
+/* Shared form menus. The small search scope retains its inline trigger. */
+.choice-field {min-width:0;position:relative}
+.choice-field .scope-trigger {
+  width:100%;margin:0;min-height:42px;padding:0 15px;background:var(--bg);
+  border:1px solid var(--border-strong);font-size:14px;font-weight:400;
+}
+.choice-field .scope-trigger:is(:focus-visible,[aria-expanded=true]) {
+  outline:none;border-color:var(--brand);box-shadow:0 0 0 3px var(--brand-ring);
+}
+.choice-field .scope-choice {font-size:14px}
+.scope-menu[hidden],select[hidden] {display:none!important}
+.display-setting .choice-field {width:min(52%,200px)}
+.display-setting .scope-trigger {height:44px}
+.settings-rows .display-setting {
+  background:none;border:0;padding:0;margin:0;border-radius:0;flex-wrap:wrap;
+}
+.display-setting.core-prompt-setting {flex-wrap:wrap;row-gap:6px}
+.settings-rows .core-prompt-setting {margin-top:20px}
+#core-prompt-note {flex-basis:100%;color:var(--text-muted);font-size:13px;font-weight:400;line-height:1.6}
+.settings-rows .display-setting label {font-size:15px;font-weight:700;color:var(--text)}
+
+.fav-search .field {gap:10px}
+.fav-search .input {min-width:0;flex:1}
+.random-name,.random-info {overflow-wrap:anywhere}
+.random-empty {margin:auto;text-align:center}
+.random-meta,.random-time {white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.random-tags {flex-wrap:nowrap;overflow:hidden}
+.random-tags span {min-width:0}
+.record-library .head-tools {flex-wrap:wrap}
+.record-library h2 .badge {margin-left:6px;vertical-align:middle}
+.record-library .records {
+  display:grid;gap:14px;max-height:none;overflow:visible;padding:0;
+  grid-template-columns:repeat(auto-fill,minmax(min(280px,100%),1fr));
+}
+.record-library .empty {grid-column:1/-1}
+.record-library .record {
+  display:grid;grid-template-columns:72px minmax(0,1fr);grid-template-rows:100px auto;
+  gap:6px 12px;align-content:start;padding:12px;min-width:0;
+  background:var(--bg);border:1px solid var(--border);border-radius:var(--r-md);
+}
+.record-library .record-cover {grid-area:1/1;width:72px;height:100px;margin:0}
+.record-library .record-main {grid-area:1/2/3/3;overflow-wrap:anywhere;align-self:start;margin:0;padding:0}
+.record-library .record-main:hover {background:none}
+.record-library .record-name {
+  font-size:15px;line-height:1.48;display:-webkit-box;-webkit-line-clamp:3;
+  -webkit-box-orient:vertical;overflow:hidden;
+}
+.record-library .record-author {overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.record-library .record-tags span {font-size:12px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.record-library .icon-btn {grid-area:2/1;justify-self:start;width:34px;height:34px}
+.record-library .icon-btn.trash {justify-self:end}
+.fav-fold {margin-top:18px;color:var(--text-secondary);font-size:13px;overflow-wrap:anywhere}
+.fav-fold summary {cursor:pointer;width:fit-content;margin-bottom:8px}
+@media (pointer:coarse) {.choice-field .scope-trigger {min-height:44px}}
+.record-likes {margin-left:10px;font-size:12px;color:var(--text-secondary);white-space:nowrap}
+
+/* Full-library search and desktop record grids */
+.local-caption {display:flex;align-items:center;justify-content:space-between;font-size:14px;font-weight:600}
+#local-find .row .input {min-width:0;flex:1}
+.m-searchbar [id$="-btn-show-all"] {padding:0 5px;white-space:nowrap}
+.app .library-view {max-width:1540px;margin:0 auto}
+.app .library-view .page-head,.app .library-view .grid {max-width:none;overflow-wrap:anywhere}
+.app .library-view .grid {align-items:start}
+.record-library {min-width:0;padding:20px}
+.record-library .record-time {font-size:11.5px}
+.app .library-view .stack {min-width:0}
+.app #local-find .input,.fav-search .input {padding-inline:10px}
+/* Both libraries use the visible workspace, independent of download mode.
+   Short windows can scroll the controls without moving the records. */
+@media(min-width:1081px) {
+  .app .content:has(.library-view:not(.hidden)) {overflow:hidden;min-height:0;padding-block:22px}
+  .app .library-view {display:flex;flex-direction:column;height:100%;min-height:0}
+  .app .library-view .page-head {width:100%;flex:none}
+  .app .library-view .grid {
+    width:100%;min-height:0;flex:1 1 0;grid-template-rows:minmax(0,1fr);
+    align-items:stretch;
+    grid-template-columns:clamp(302px,23vw,334px) minmax(0,1fr);gap:18px;
+  }
+  .library-view .stack {position:static;max-height:none;min-height:0;overflow:auto;overscroll-behavior:contain}
+  .library-view .stack > .card {padding:18px;flex:none}
+  .library-view .stack > .stack-grow {flex:1 0 auto}
+  /* A definite basis keeps the recommendation count independent of its contents. */
+  .library-view .random-slot {--pick-height:124px;flex:1 0 var(--pick-height)}
+  #fav-random-slot {--pick-height:166px}
+  .record-library {display:flex;flex-direction:column;min-height:0;contain:size}
+  .record-library .card-head,.record-library .card-desc {flex:none}
+  .record-library .records {
+    flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;
+    align-content:start;scrollbar-gutter:stable;
+  }
+}
+
+/* Keep the queue and first recommendation visible at 1080p. */
+@media(min-width:1081px) and (max-height:1180px) {
+  #view-download .stack {--sp-5:14px;--sp-4:12px}
+  #view-download #queue-input {height:100px}
+  #view-download #queue-items {min-height:76px}
+}

@@ -1152,3 +1152,37 @@ code { font-family: var(--font-mono); font-size: 12.5px; color: var(--text-secon
   background: var(--brand-soft);
   border-radius: 999px;
 }
+
+/* 依赖缺失提示：源码版 venv 缺 PyMuPDF / img2pdf 时出现在窗口底部 */
+.dep-warning {
+  position: fixed;
+  left: 50%;
+  bottom: 20px;
+  transform: translateX(-50%);
+  z-index: 9999;
+  max-width: min(760px, calc(100vw - 28px));
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 11px 16px;
+  background: #fff7e8;
+  border: 1px solid #f0c98a;
+  border-radius: var(--r-md);
+  color: #8a5a12;
+  font-size: 12.5px;
+  line-height: 1.55;
+  box-shadow: 0 10px 26px rgba(90, 60, 10, 0.16);
+}
+
+.dep-warning b {
+  font-size: 13px;
+  color: #a3540a;
+}
+
+.dep-warning code {
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: rgba(138, 90, 18, 0.10);
+  font-family: ui-monospace, Consolas, monospace;
+  font-size: 12px;
+}

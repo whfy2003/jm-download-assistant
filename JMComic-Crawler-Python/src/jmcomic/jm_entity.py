@@ -1,8 +1,8 @@
-from collections.abc import Sequence
 from functools import lru_cache
+from typing import Any, Generator, List, Optional, Sequence, Tuple, TypeVar, Union
+from typing import Dict as Dict  # 下游模块仍通过 import * 引用 Dict 注解
 
-from common import *
-
+from .common import *
 from .jm_config import *
 
 
@@ -19,7 +19,6 @@ class Downloadable:
 class JmBaseEntity:
 
     def to_file(self, filepath):
-        from common import PackerUtil
         PackerUtil.pack(self, filepath)
 
     @classmethod
@@ -178,7 +177,13 @@ class DetailEntity(JmBaseEntity, IndexedEntity):
     def get_properties_dict(self):
         import inspect
 
-        prefix = self.__class__.__name__[2]
+        # 自定义本子/章节子类也使用 A/P 前缀，其他实体保留原来的命名约定。
+        if self.is_album():
+            prefix = 'A'
+        elif self.is_photo():
+            prefix = 'P'
+        else:
+            prefix = self.__class__.__name__[2]
         result = {}
 
         # field
@@ -239,7 +244,7 @@ class JmImageDetail(JmBaseEntity, Downloadable):
 
     @property
     def is_gif(self):
-        return self.img_file_suffix == '.gif'
+        return self.img_file_suffix.lower() == '.gif'
 
     @property
     def download_url(self) -> str:
@@ -483,9 +488,11 @@ class JmAlbumDetail(DetailEntity, Downloadable):
                  description='',
                  is_favorite=False,
                  liked=False,
+                 series_id='0',
                  ):
         super().__init__()
         self.album_id: str = str(album_id)
+        self.series_id: str = str(series_id)
         self.scramble_id: str = str(scramble_id)
         self.name: str = str(name).strip()
         self.description = str(description).strip()
@@ -512,6 +519,11 @@ class JmAlbumDetail(DetailEntity, Downloadable):
             episode_list = self.distinct_episode(episode_list)
 
         self.episode_list = episode_list
+        if isinstance(related_list, list) and related_list and isinstance(related_list[0], str):
+            related_list = ''.join(related_list)
+        if isinstance(related_list, str):
+            from .jm_toolkit import JmPageTool
+            related_list = JmPageTool.parse_html_to_related_list(related_list)
         self.related_list = related_list
 
     @property
@@ -584,9 +596,14 @@ class JmAlbumDetail(DetailEntity, Downloadable):
 
 
 class JmPageContent(JmBaseEntity, IndexedEntity):
-    ContentItem = Tuple[str, Dict[str, Any]]
+    ContentItem = tuple[str, dict[str, Any]]
 
-    def __init__(self, content: List[ContentItem], total: int, page_number: Optional[int] = None):
+    def __init__(self,
+                 content: list[ContentItem],
+                 total: int,
+                 page_number: int | None = None,
+                 has_next_page: bool | None = None,
+                 ):
 
         """
         content:
@@ -596,19 +613,25 @@ class JmPageContent(JmBaseEntity, IndexedEntity):
         :param content: 分页数据
         :param total: 总结果数
         :param page_number: 当前页码
+        :param has_next_page: 是否存在下一页（供网页端未提供总数但含分页栏的列表使用）
         """
         self.content = content
         self.total = total
         self.page_number = page_number  # 当前页码，独立解析分页内容时可能为空
+        self.has_next_page = has_next_page
 
     @property
     def page_count(self) -> int:
         """
         页数
         """
-        page_size = self.page_size
+        if self.has_next_page is not None:
+            page_number = self.page_number or 1
+            if not self.content and not self.has_next_page and page_number == 1:
+                return 0
+            return page_number + int(self.has_next_page)
         import math
-        return math.ceil(int(self.total) / page_size)
+        return math.ceil(int(self.total) / self.page_size)
 
     @property
     def page_size(self) -> int:
@@ -793,6 +816,34 @@ class JmSearchPage(JmPageContent):
 
 
 JmCategoryPage = JmSearchPage
+
+
+class JmWeekPage(JmPageContent):
+
+    @property
+    def page_size(self) -> int:
+        return max(JmModuleConfig.PAGE_SIZE_WEEK, len(self.content))
+
+
+class JmSerializationPage(JmPageContent):
+
+    @property
+    def page_size(self) -> int:
+        return max(JmModuleConfig.PAGE_SIZE_SERIALIZATION, len(self.content))
+
+
+class JmWatchListPage(JmPageContent):
+
+    @property
+    def page_size(self) -> int:
+        return max(JmModuleConfig.PAGE_SIZE_WATCH_LIST, len(self.content))
+
+
+class JmTrackingPage(JmPageContent):
+
+    @property
+    def page_size(self) -> int:
+        return max(JmModuleConfig.PAGE_SIZE_TRACKING, len(self.content))
 
 
 class JmFavoritePage(JmPageContent):

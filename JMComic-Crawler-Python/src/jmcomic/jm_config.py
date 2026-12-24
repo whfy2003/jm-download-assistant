@@ -2,9 +2,8 @@ from __future__ import annotations
 
 import logging
 
-from common import time_stamp, field_cache, ProxyBuilder
-
-from .jm_task_context import JM_TASK_CONTEXT, get_jm_task_context
+from .common import time_stamp, field_cache, ProxyBuilder, str_to_list
+from .jm_task_context import JM_TASK_CONTEXT, JTC
 
 jm_logger = logging.getLogger('jmcomic')
 
@@ -44,7 +43,6 @@ class JmLogFormatter(logging.Formatter):
 
 def shuffled(lines):
     from random import shuffle
-    from common import str_to_list
     ls = str_to_list(lines)
     shuffle(ls)
     return ls
@@ -68,7 +66,7 @@ def default_jm_logging(topic: str, msg, e: BaseException | None = None):
         msg = str(msg)
     extra = {
         'topic': topic,
-        JM_TASK_CONTEXT.name: get_jm_task_context(),
+        JM_TASK_CONTEXT.name: JTC.get_context(),
     }
     if e is not None:
         jm_logger.error(msg, extra=extra, exc_info=e)
@@ -80,6 +78,7 @@ def default_jm_logging(topic: str, msg, e: BaseException | None = None):
 class JmMagicConstants:
     # 搜索参数-排序
     ORDER_BY_LATEST = 'mr'
+    ORDER_BY_OLD = 'old'  # 最旧排序，仅移动端 API 搜索生效
     ORDER_BY_VIEW = 'mv'
     ORDER_BY_PICTURE = 'mp'
     ORDER_BY_LIKE = 'tf'
@@ -108,33 +107,63 @@ class JmMagicConstants:
     CATEGORY_SHORT = 'short'  # 短篇
     CATEGORY_ANOTHER = 'another'  # 其他
     CATEGORY_HANMAN = 'hanman'  # 韩漫
-    CATEGORY_MEIMAN = 'meiman'  # 美漫
-    CATEGORY_DOUJIN_COSPLAY = 'doujin_cosplay'  # cosplay
+    CATEGORY_MEIMAN = 'meiman'  # 美漫 / 英文站（现行）
+    CATEGORY_ANOTHER_COSPLAY = 'another_cosplay'  # cosplay（移动端API现行；网页端请用 CATEGORY_ANOTHER + SUB_ANOTHER_COSPLAY）
+    CATEGORY_DOUJIN_COSPLAY = 'doujin_cosplay'  # cosplay（历史slug，移动端已回退为doujin，建议改用 CATEGORY_ANOTHER_COSPLAY）
     CATEGORY_3D = '3D'  # 3D
-    CATEGORY_ENGLISH_SITE = 'english_site'  # 英文站
+    CATEGORY_ENGLISH_SITE = 'english_site'  # 英文站（历史slug，已回退为全部，建议改用 CATEGORY_MEIMAN）
 
     # 副分类
     SUB_CHINESE = 'chinese'  # 汉化，通用副分类
     SUB_JAPANESE = 'japanese'  # 日语，通用副分类
+    SUB_NO_MOSAIC = 'no_mosaic'  # 禁漫去码，APP 2.1.15 可能返回主分类结果
+    SUB_COLORING = 'coloring'  # 禁漫上色，通用副分类
 
     # 其他类（CATEGORY_ANOTHER）的副分类
     SUB_ANOTHER_OTHER = 'other'  # 其他漫画
     SUB_ANOTHER_3D = '3d'  # 3D
     SUB_ANOTHER_COSPLAY = 'cosplay'  # cosplay
 
-    # 同人（SUB_CHINESE）的副分类
+    # 同人（CATEGORY_DOUJIN）的副分类
     SUB_DOUJIN_CG = 'CG'  # CG
     SUB_DOUJIN_CHINESE = SUB_CHINESE
     SUB_DOUJIN_JAPANESE = SUB_JAPANESE
+    SUB_DOUJIN_NO_MOSAIC = SUB_NO_MOSAIC
+    SUB_DOUJIN_COLORING = SUB_COLORING
 
     # 短篇（CATEGORY_SHORT）的副分类
     SUB_SHORT_CHINESE = SUB_CHINESE
     SUB_SHORT_JAPANESE = SUB_JAPANESE
+    SUB_SHORT_NO_MOSAIC = SUB_NO_MOSAIC
+    SUB_SHORT_COLORING = SUB_COLORING
 
     # 单本（CATEGORY_SINGLE）的副分类
     SUB_SINGLE_CHINESE = SUB_CHINESE
     SUB_SINGLE_JAPANESE = SUB_JAPANESE
-    SUB_SINGLE_YOUTH = 'youth'
+    SUB_SINGLE_YOUTH = 'youth'  # 青年漫
+    SUB_SINGLE_NO_MOSAIC = SUB_NO_MOSAIC
+    SUB_SINGLE_COLORING = SUB_COLORING
+
+    # 韩漫（CATEGORY_HANMAN）的副分类
+    SUB_HANMAN_CHINESE = SUB_CHINESE
+
+    # 美漫（CATEGORY_MEIMAN）的副分类
+    SUB_MEIMAN_18SCAN = '18scan'
+    SUB_MEIMAN_MANHWA = 'manhwa'
+    SUB_MEIMAN_COMIC = 'comic'
+    SUB_MEIMAN_OTHER = 'other'
+    SUB_MEIMAN_IRODORI = 'irodori'  # 仅移动端 API 生效
+    SUB_MEIMAN_FAKKU = 'fakku'  # 仅移动端 API 生效
+
+    # 每周连载更新（/serialization）
+    SERIALIZATION_TYPE_ALL = 'all'
+    SERIALIZATION_TYPE_MANGA = 'manga'
+    SERIALIZATION_TYPE_HANMAN = 'hanman'
+    SERIALIZATION_DATE_FINISHED = '0'
+
+    # 每周必看分类（/week）
+    WEEK_TYPE_MANGA = 'manga'  # 日漫
+    WEEK_TYPE_ANOTHER = 'another'  # 其他
 
     # 图片分割参数
     SCRAMBLE_220980 = 220980
@@ -146,7 +175,7 @@ class JmMagicConstants:
     APP_TOKEN_SECRET_2 = '18comicAPPContent'
     APP_DATA_SECRET = '185Hcomic3PAPP7R'
     API_DOMAIN_SERVER_SECRET = 'diosfjckwpqpdfjkvnqQjsik'
-    APP_VERSION = '2.1.7'
+    APP_VERSION = '2.1.15'
 
 
 # 模块级别共用配置
@@ -175,6 +204,10 @@ class JmModuleConfig:
     # 分页大小
     PAGE_SIZE_SEARCH = 80
     PAGE_SIZE_FAVORITE = 20
+    PAGE_SIZE_WATCH_LIST = 20
+    PAGE_SIZE_TRACKING = 20
+    PAGE_SIZE_WEEK = 20
+    PAGE_SIZE_SERIALIZATION = 40
 
     # 图片分隔相关
     SCRAMBLE_CACHE = {}
@@ -187,20 +220,23 @@ class JmModuleConfig:
 
     # 移动端图片域名
     DOMAIN_IMAGE_LIST = shuffled('''
+    cdn-msp.jmdanjonproxy.vip
+    cdn-msp2.jmdanjonproxy.vip
+    cdn-msp.jmdanjonproxy.xyz
+    cdn-msp12.jmdanjonproxy.xyz
+    cdn-msp.jmapiproxy3.cc
+    cdn-msp2.jmapiproxy3.cc
     cdn-msp.jmapiproxy1.cc
     cdn-msp.jmapiproxy2.cc
-    cdn-msp2.jmapiproxy2.cc
-    cdn-msp3.jmapiproxy2.cc
-    cdn-msp.jmapinodeudzn.net
-    cdn-msp3.jmapinodeudzn.net
     ''')
 
     # 移动端API域名
     DOMAIN_API_LIST = shuffled('''
-    www.cdnhjk.net
-    www.cdngwc.cc
+    www.cdnutc.club
+    www.cdnutc.cc
     www.cdngwc.net
     www.cdngwc.club
+    www.cdnutc.me
     ''')
 
     DOMAIN_API_UPDATED_LIST = None
@@ -248,11 +284,7 @@ class JmModuleConfig:
     }
 
     # 网页端域名配置
-    # 无需配置，默认为None，需要的时候会发起请求获得
-    # 使用优先级:
-    # 1. DOMAIN_HTML_LIST
-    # 2. [DOMAIN_HTML]
-    DOMAIN_HTML = None
+    # 仅供用户覆盖；为空时由各客户端发现域名，查询结果不回写全局配置。
     DOMAIN_HTML_LIST = None
 
     # 模块级别的可重写类配置
@@ -293,6 +325,8 @@ class JmModuleConfig:
     # 当正则匹配异常时，将响应文本持久化到文件，方便debug定位解析失败原因
     # 文件会保存在当前工作目录下的 jmcomic_debug/ 中，路径会打印在异常信息中
     FLAG_DUMP_HTML_ON_REGEX_ERROR = False
+    # 图片保存时是否启用同目录临时文件 + os.replace 原子落盘，防止写入中断留下损坏的半截图片
+    FLAG_ATOMIC_SAVE_IMAGE = False
 
     # 关联dir_rule的自定义字段与对应的处理函数
     # 例如:
@@ -378,12 +412,9 @@ class JmModuleConfig:
         return clazz
 
     @classmethod
-    @field_cache("DOMAIN_HTML")
     def get_html_domain(cls, postman=None):
         """
-        由于禁漫的域名经常变化，调用此方法可以获取一个当前可用的最新的域名 domain，
-        并且设置把 domain 设置为禁漫模块的默认域名。
-        这样一来，配置文件也不用配置域名了，一切都在运行时动态获取。
+        访问永久网域，获取一个当前可用的域名，不缓存、不修改全局域名配置。
         """
         from .jm_toolkit import JmcomicText
         return JmcomicText.parse_to_jm_domain(cls.get_html_url(postman))
@@ -396,15 +427,25 @@ class JmModuleConfig:
         """
         postman = postman or cls.new_postman(session=True)
 
-        url = postman.with_redirect_catching().get(cls.JM_REDIRECT_URL)
+        url = cls.JM_REDIRECT_URL
+        while True:
+            resp = postman.get(url, allow_redirects=False)
+            if resp.status_code == 301:
+                url = resp.headers['Location']
+                continue
+            if resp.status_code == 302:
+                url = resp.headers['Location']
+                break
+            from .jm_toolkit import ExceptionTool
+            ExceptionTool.raises_resp(f'请求失败，访问禁漫永久网域获取可用网址，HTTP状态码为: {resp.status_code}', resp)
+
         cls.jm_log('module.html_url', f'获取禁漫网页URL: [{cls.JM_REDIRECT_URL}] → [{url}]')
         return url
 
     @classmethod
-    @field_cache("DOMAIN_HTML_LIST")
     def get_html_domain_all(cls, postman=None):
         """
-        访问禁漫发布页，得到所有的禁漫网页域名
+        访问禁漫发布页，得到所有的禁漫网页域名，不缓存、不修改全局域名配置。
 
         :returns: ['18comic.vip', ..., 'jm365.xyz/ZNPJam'], 最后一个是【APP軟件下載】
         """
@@ -422,23 +463,20 @@ class JmModuleConfig:
         return domain_list
 
     @classmethod
-    def get_html_domain_all_via_github(cls,
-                                       postman=None,
-                                       *deprecated_args,
-                                       **deprecated_kwargs,
-                                       ):
+    def register_image_domain(cls, img_host: str | None) -> str | None:
         """
-        已废弃：原 GitHub 仓库不再提供禁漫域名。
-        为保持兼容，当前转发到 get_html_domain_all；该方法将在未来版本移除。
+        将最新图床域名（如 /setting 返回的 img_host）去重前置加入 DOMAIN_IMAGE_LIST。
         """
-        import warnings
-        warnings.warn(
-            'get_html_domain_all_via_github is deprecated because the GitHub repository no longer provides '
-            'JMComic domains; use get_html_domain_all instead.',
-            DeprecationWarning,
-            stacklevel=2,
-        )
-        return cls.get_html_domain_all(postman)
+        if not img_host or not isinstance(img_host, str):
+            return None
+        from .jm_toolkit import JmcomicText
+        domain = JmcomicText.parse_to_jm_domain(img_host)
+        if not domain:
+            return None
+        if not cls.DOMAIN_IMAGE_LIST or cls.DOMAIN_IMAGE_LIST[0] != domain:
+            cls.DOMAIN_IMAGE_LIST = [domain] + [d for d in cls.DOMAIN_IMAGE_LIST if d != domain]
+            cls.jm_log('api.setting.img_host', f'收录最新图床域名至首位: [{domain}]')
+        return domain
 
     @classmethod
     def new_html_headers(cls, domain='18comic.vip'):
@@ -495,7 +533,7 @@ class JmModuleConfig:
         kwargs.setdefault('headers', JmModuleConfig.new_html_headers())
         kwargs.setdefault('proxies', JmModuleConfig.DEFAULT_PROXIES)
 
-        from common import Postmans
+        from .common import Postmans
 
         if session:
             return Postmans.new_session(**kwargs)
@@ -506,18 +544,25 @@ class JmModuleConfig:
     # 一般情况下，建议使用option配置文件来定制配置
     # 而如果只想修改几个简单常用的配置，也可以下方的DEFAULT_XXX属性
     JM_OPTION_VER = '2.1'
-    DEFAULT_CLIENT_IMPL = 'api'  # 默认Client实现类型为网页端
+    DEFAULT_CLIENT_IMPL = 'api'  # 默认Client实现类型为移动端
     DEFAULT_CLIENT_CACHE = None  # 默认关闭Client缓存。缓存的配置详见 CacheRegistry
     DEFAULT_PROXIES = ProxyBuilder.system_proxy()  # 默认使用系统代理
 
     DEFAULT_OPTION_DICT: dict = {
         'log': None,
-        'dir_rule': {'rule': 'Bd_Pname', 'base_dir': None, 'normalize_zh': None},
+        'auth': {
+            'username': None,
+            'password': None,
+            'cookies': None,
+            'user_id': None,
+            'jwt_token': None,
+        },
+        'dir_rule': {'rule': 'Bd / Pname', 'base_dir': None, 'normalize_zh': None},
         'download': {
             'cache': True,
             'image': {'decode': True, 'suffix': None},
             'threading': {
-                'image': 30,
+                'image': 20,
                 'photo': None,
             },
         },
@@ -533,7 +578,7 @@ class JmModuleConfig:
                 }
             },
             'impl': None,
-            'async_impl': 'async_api',  # 异步客户端实现类型
+            'async_impl': None,  # 异步客户端实现类型，默认跟随 impl
             'retry_times': 5,
         },
         'plugins': {

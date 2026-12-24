@@ -18,6 +18,10 @@
   </script>
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='mobile.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='features.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='tablet.css') }}">
+  <script src="{{ url_for('static', filename='layout.js') }}" data-shell="mobile"></script>
+  <script defer src="{{ url_for('static', filename='menus.js') }}"></script>
 </head>
 <body class="m-body">
 <div class="m-app">
@@ -37,9 +41,12 @@
     <!-- ================= 下载 ================= -->
     <section class="view" id="view-download">
 
+      <div class="m-task">
       <div class="m-dlbox">
-        <div class="m-idrow">
-          <input id="album-id" class="input" type="text" inputmode="numeric" autocomplete="off" placeholder="输入编号，例如 422869">
+        <button id="queue-mode" type="button" role="switch" aria-label="队列下载" aria-checked="false"><span>单本下载</span><span>队列下载</span></button>
+            <div class="m-idrow">
+          <textarea id="queue-input" rows="4" class="input hidden" aria-label="批量编号" placeholder="输入多个编号，用换行、空格或任意非数字字符分隔"></textarea>
+              <input id="album-id"  class="input" type="text" inputmode="numeric" autocomplete="off" placeholder="输入编号，例如 422869">
         </div>
         <div class="row" style="margin-top:10px">
           <button id="btn-preview" class="btn btn-outline grow">预览封面</button>
@@ -91,16 +98,35 @@
       </div>
 
       <!-- 搜索 + 记录 -->
-      <div class="m-searchbar">
-        <input id="dl-search-id" class="input" type="text" autocomplete="off" placeholder="搜索标题 / 作者 / 标签">
+      <div id="repair-status" role="status"></div>
+          {% include 'queue.html' %}
+
+      <div id="local-find"><div class="m-searchbar">
+        <input id="dl-search-id" class="input" type="search" aria-label="搜索全部下载记录" autocomplete="off" placeholder="编号、标题、作者或标签">
         <button id="dl-btn-search" class="btn btn-outline">搜索</button>
-      </div>
-      <div class="m-quickrow">
-        <button id="dl-btn-show-all" class="btn btn-ghost grow">显示全部</button>
-        <button id="dl-btn-search-all" class="btn btn-ghost grow">搜索全部</button>
+        <button id="dl-btn-show-all" class="btn btn-ghost hidden">显示全部</button>
       </div>
 
+      </div>
+      <details class="m-more">
+        <summary>更多</summary>
+        <details class="runtime">
+          <summary>运行日志</summary>
+          <pre id="runtime-logs" class="runtime-logs">（暂无）</pre>
+        </details>
+        <button id="btn-open-folder" class="btn btn-ghost btn-block" style="margin-top:10px">打开下载文件夹</button>
+      </details>
+      <section class="card stack-grow pad-only" id="dl-random">
+        <div class="card-head">
+          <h2>随机推荐</h2>
+          <button class="btn btn-ghost btn-sm" id="dl-random-next">换一批</button>
+        </div>
+        <div class="random-slot" id="dl-random-slot"></div>
+      </section>
+      </div>
+      <div class="m-library">
       <div class="m-listhead">
+        <h2 class="pad-only">下载记录</h2>
         <span id="dl-count" class="m-count"></span>
         <div class="m-tools">
           <button id="dl-sort" class="btn btn-ghost btn-sm" title="切换排序方式">按点赞</button>
@@ -110,31 +136,39 @@
       </div>
 
       <div id="dl-records" class="records m-records"></div>
-
-      <details class="m-more">
-        <summary>更多</summary>
-        <details class="runtime">
-          <summary>运行日志</summary>
-          <pre id="runtime-logs" class="runtime-logs">（暂无）</pre>
-        </details>
-        <button id="btn-open-folder" class="btn btn-ghost btn-block" style="margin-top:10px">打开下载文件夹</button>
-      </details>
+      </div>
     </section>
 
     <!-- ================= 收藏 ================= -->
     <section class="view hidden" id="view-favorites">
+      <div class="m-task">
+      <div class="m-dlbox m-fav-search">
+        <h2 class="pad-only">搜索收藏</h2>
       <div class="m-searchbar" style="margin-top:0">
-        <input id="fav-search-id" class="input" type="text" autocomplete="off" placeholder="搜索标题 / 作者 / 标签">
+        <input id="fav-search-id" class="input" type="search" aria-label="搜索全部收藏记录" autocomplete="off" placeholder="编号、标题、作者或标签">
         <button id="fav-btn-search" class="btn btn-outline">搜索</button>
-      </div>
-      <div class="m-quickrow">
-        <button id="fav-btn-show-all" class="btn btn-ghost grow">显示全部</button>
-        <button id="fav-btn-search-all" class="btn btn-ghost grow">搜索全部</button>
+        <button id="fav-btn-show-all" class="btn btn-ghost hidden">显示全部</button>
       </div>
 
       <div class="warn-banner hidden" id="fav-warning"></div>
-
+      </div>
+      <details class="m-more">
+        <summary>更多</summary>
+        <div class="m-kv"><b>收藏目录</b><code id="fav-dir-text">{{ fav_dir }}</code></div>
+        <div class="m-kv"><b>收藏记录库</b><code id="fav-log-text">{{ fav_log }}</code></div>
+        <button id="btn-open-fav" class="btn btn-ghost btn-block" style="margin-top:10px">打开收藏文件夹</button>
+      </details>
+      <section class="card stack-grow pad-only" id="fav-random">
+        <div class="card-head">
+          <h2>随机推荐</h2>
+          <button class="btn btn-ghost btn-sm" id="fav-random-next">换一批</button>
+        </div>
+        <div class="random-slot" id="fav-random-slot"></div>
+      </section>
+      </div>
+      <div class="m-library">
       <div class="m-listhead">
+        <h2 class="pad-only">收藏记录</h2>
         <span id="fav-count" class="m-count"></span>
         <div class="m-tools">
           <button id="fav-sort" class="btn btn-ghost btn-sm" title="切换排序方式">按点赞</button>
@@ -144,17 +178,13 @@
       </div>
 
       <div id="fav-records" class="records m-records"></div>
-
-      <details class="m-more">
-        <summary>更多</summary>
-        <div class="m-kv"><b>收藏目录</b><code id="fav-dir-text">{{ fav_dir }}</code></div>
-        <div class="m-kv"><b>收藏日志</b><code id="fav-log-text">{{ fav_log }}</code></div>
-        <button id="btn-open-fav" class="btn btn-ghost btn-block" style="margin-top:10px">打开收藏文件夹</button>
-      </details>
+      </div>
     </section>
 
     <!-- ================= 设置 ================= -->
+    {% include 'online.html' %}
     <section class="view hidden" id="view-settings">
+      {% include 'display_mode.html' %}
 
       <details class="m-panel">
         <summary><span class="m-sum-label">磁盘占用</span><span class="badge" id="disk-drive">—</span></summary>
@@ -261,6 +291,10 @@
       </svg>
       <span>收藏</span>
     </a>
+    <a class="nav-item" data-view="online">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/></svg>
+      <span>在线</span>
+    </a>
     <a class="nav-item" data-view="settings">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
         <circle cx="12" cy="12" r="3"/>
@@ -358,6 +392,8 @@
     releasesUrl: {{ releases_url|tojson }}
   };
 </script>
+<script src="{{ url_for('static', filename='queue.js') }}"></script>
+<script src="{{ url_for('static', filename='online.js') }}"></script>
 <script src="{{ url_for('static', filename='app.js') }}"></script>
 </body>
 </html>

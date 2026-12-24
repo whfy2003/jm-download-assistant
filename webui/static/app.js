@@ -7,7 +7,7 @@
   const APPMETA = window.JM_APP || { version: '', projectUrl: '', releasesUrl: '' };
   // 手机模板会把它设成 'mobile'，桌面模板没有这个变量
   const IS_MOBILE = window.JM_LAYOUT === 'mobile';
-  const MAX_TAGS = IS_MOBILE ? 2 : 4;
+  const MAX_TAGS = 2;
 
   const STAR_OUT = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M12 3.5l2.6 5.3 5.9.9-4.2 4.1 1 5.8-5.3-2.8-5.3 2.8 1-5.8-4.2-4.1 5.9-.9z"/></svg>';
   const STAR_ON = '<svg viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M12 3.5l2.6 5.3 5.9.9-4.2 4.1 1 5.8-5.3-2.8-5.3 2.8 1-5.8-4.2-4.1 5.9-.9z"/></svg>';
@@ -15,12 +15,12 @@
 
   const POLL_MS = 1000;
   const THEME_KEY = 'jm-theme';
-  const VIEWS = ['download', 'favorites', 'settings'];
+  const VIEWS = ['download', 'favorites', 'online', 'settings'];
 
   const state = {
     view: 'download',
-    dl: { q: '', scope: 'all', sort: 'time' },
-    fav: { q: '', scope: 'all', sort: 'time' },
+    dl: { q: '', sort: 'time', request: 0 },
+    fav: { q: '', sort: 'time', request: 0 },
   };
 
   const recordIndex = {};
@@ -196,12 +196,10 @@
     };
     set('sb-pdf-path', PATHS.pdf);
     set('sb-fav-path', PATHS.fav);
-    set('head-pdf-dir', PATHS.pdf);
-    set('head-fav-dir', PATHS.fav);
     set('fav-dir-text', PATHS.fav);
-    set('fav-log-text', PATHS.fav + '\\jm_fav_log.txt');
+    set('fav-log-text', PATHS.fav + '\\jm_fav_log.db');
     set('crumb-path', state.view === 'favorites' ? PATHS.fav
-      : state.view === 'settings' ? '设置' : PATHS.pdf);
+      : state.view === 'online' ? '在线' : state.view === 'settings' ? '设置' : PATHS.pdf);
   }
 
   /* ---------------- 记录渲染 ---------------- */
@@ -221,7 +219,8 @@
       '<div class="record-cover"><img alt=""' + coverAttrs + '></div>' +
       '<div class="record-main" title="点击用系统默认程序打开">' +
       '<div class="record-id' + (isId ? '' : ' muted') + '">' + escapeHtml(r.id) + '</div>' +
-      '<div class="record-name">' + escapeHtml(r.name) + '</div>' +
+      (!IS_MOBILE && r.likes ? '<span class="record-likes">赞 ' + escapeHtml(r.likes) + '</span>' : '') +
+      '<div class="record-name"' + (!IS_MOBILE ? ' title="' + escapeHtml(r.name) + '"' : '') + '>' + escapeHtml(r.name) + '</div>' +
       (r.author ? '<div class="record-author">作者：' + escapeHtml(r.author) + '</div>' : '') +
       ((r.tags && r.tags.length) ? '<div class="record-tags">' +
         r.tags.slice(0, MAX_TAGS).map(function (tag) { return '<span>' + escapeHtml(tag) + '</span>'; }).join('') +
@@ -233,7 +232,7 @@
           : '') +
         '</div>' : '') +
       '<div class="record-time">' + escapeHtml(r.time) +
-        (r.likes ? ' · 赞 ' + escapeHtml(r.likes) : '') + '</div>' +
+        (IS_MOBILE && r.likes ? ' · 赞 ' + escapeHtml(r.likes) : '') + '</div>' +
       (missing ? '<div class="record-meta">' + missing + '</div>' : '') +
       '</div>' +
       '<button class="icon-btn trash" title="删除文件并抹去记录">' + TRASH + '</button>' +
@@ -289,11 +288,7 @@
       + (dir ? '&dir=' + encodeURIComponent(dir) : '');
   }
 
-  function renderInto(listEl, countEl, badgeEl, records, scope) {
-    if (badgeEl) {
-      badgeEl.textContent = state[scope === 'fav' ? 'fav' : 'dl'].scope === 'recent' ? '最近 500 条' : '全部记录';
-    }
-
+  function renderInto(listEl, countEl, records, scope) {
     if (!records.length) {
       listEl.innerHTML = '<div class="empty">没有匹配的记录</div>';
       countEl.textContent = '共 0 条记录';
@@ -306,7 +301,14 @@
   }
 
   /* ---------------- 随机推荐 ---------------- */
-  const RANDOM_COUNT = { dl: 1, fav: 2 };     // 收藏页左列空，一次推两本
+  function randomCapacity(slot) {
+    const style = getComputedStyle(slot);
+    const height = parseFloat(style.getPropertyValue('--pick-height'));
+    if (!height) return 1;
+    const gap = parseFloat(style.rowGap) || 0;
+    return Math.max(1, Math.floor((slot.clientHeight + gap) / (height + gap)));
+  }
+
   const randomPool = { dl: [], fav: [] };
   const randomPick = { dl: [], fav: [] };
   let randomTimer = null;
@@ -318,7 +320,16 @@
 
     const lastFiles = (randomPick[scope] || []).map(function (r) { return r.file; });
     let candidates = pool.filter(function (r) { return lastFiles.indexOf(r.file) < 0; });
-    if (candidates.length < count) candidates = pool.slice();
+    // Prefer new titles, then fill the remaining slots from the previous batch.
+    if (candidates.length < count) {
+      const previous = pool.filter(r => lastFiles.includes(r.file));
+      if (!candidates.length && previous.length === 2 && count === 2) {
+        return previous[0].file === lastFiles[0] ? previous.reverse() : previous;
+      }
+      while (candidates.length < count && previous.length) {
+        candidates.push(previous.splice(Math.floor(Math.random() * previous.length), 1)[0]);
+      }
+    }
 
     const out = [];
     const copy = candidates.slice();
@@ -330,7 +341,7 @@
 
   function renderRandom(scope) {
     const slot = $(scope + '-random-slot');
-    if (!slot) return;
+    if (!slot || !slot.clientHeight) return;
 
     const pool = randomPool[scope] || [];
     if (!pool.length) {
@@ -339,11 +350,13 @@
       return;
     }
 
-    const count = Math.min(RANDOM_COUNT[scope] || 1, pool.length);
+    const count = Math.min(randomCapacity(slot), pool.length);
+    const next = $(scope + '-random-next');
+    if (next) next.title = next.textContent = count > 1 ? '换一批' : '换一部';
     const picks = pickRandomItems(scope, count);
     randomPick[scope] = picks;
 
-    // 收藏页左列空间大，顺带把下载时间和标签也带上
+    // 收藏推荐保留时间与标签
     const detailed = scope === 'fav';
 
     slot.innerHTML = picks.map(function (pick) {
@@ -382,6 +395,15 @@
     ['dl', 'fav'].forEach(function (scope) {
       const slot = $(scope + '-random-slot');
       if (slot) {
+        if (window.ResizeObserver) {
+          let visible = false;
+          new ResizeObserver(function () {
+            if (!slot.clientHeight) { visible = false; return; }
+            const count = Math.min(randomCapacity(slot), randomPool[scope].length);
+            if (!visible || count !== randomPick[scope].length) renderRandom(scope);
+            visible = true;
+          }).observe(slot);
+        }
         slot.addEventListener('click', function (e) {
           const item = e.target.closest('.random-item');
           if (!item) return;
@@ -428,37 +450,42 @@
   /* ---------------- 数据加载 ---------------- */
   async function loadRecords() {
     const st = state.dl;
-    const params = new URLSearchParams({ scope: st.scope });
+    const request = ++st.request;
+    const params = new URLSearchParams({ scope: 'all' });
     if (st.q) params.set('q', st.q);
     if (st.sort) params.set('sort', st.sort);
 
     try {
       const res = await fetch('/api/records?' + params.toString(), { cache: 'no-store' });
       const data = await res.json();
-      renderInto($('dl-records'), $('dl-count'), $('dl-badge'), data.records || [], 'dl');
+      if (request !== st.request) return;
+      renderInto($('dl-records'), $('dl-count'), data.records || [], 'dl');
 
       // 随机推荐用全量记录；搜索时保留上次那份全量
-      if (!st.q && st.scope === 'all') randomPool.dl = data.records || [];
+      if (!st.q) randomPool.dl = data.records || [];
       else if (!randomPool.dl.length) randomPool.dl = data.records || [];
       renderRandom('dl');
       randomCooldown = Date.now() + 8000;
     } catch (e) {
+      if (request !== st.request) return;
       $('dl-records').innerHTML = '<div class="empty">读取记录失败：' + escapeHtml(e.message) + '</div>';
     }
   }
 
   async function loadFavorites() {
     const st = state.fav;
-    const params = new URLSearchParams({ scope: st.scope });
+    const request = ++st.request;
+    const params = new URLSearchParams({ scope: 'all' });
     if (st.q) params.set('q', st.q);
     if (st.sort) params.set('sort', st.sort);
 
     try {
       const res = await fetch('/api/favorites?' + params.toString(), { cache: 'no-store' });
       const data = await res.json();
-      renderInto($('fav-records'), $('fav-count'), $('fav-badge'), data.records || [], 'fav');
+      if (request !== st.request) return;
+      renderInto($('fav-records'), $('fav-count'), data.records || [], 'fav');
 
-      if (!st.q && st.scope === 'all') randomPool.fav = data.records || [];
+      if (!st.q) randomPool.fav = data.records || [];
       else if (!randomPool.fav.length) randomPool.fav = data.records || [];
       renderRandom('fav');
       randomCooldown = Date.now() + 8000;
@@ -471,6 +498,7 @@
         banner.classList.add('hidden');
       }
     } catch (e) {
+      if (request !== st.request) return;
       $('fav-records').innerHTML = '<div class="empty">读取记录失败：' + escapeHtml(e.message) + '</div>';
     }
   }
@@ -533,8 +561,8 @@
       '清除所有下载数据\n\n' +
       '将会删除：\n' +
       '· 下载目录里的全部漫画 PDF\n' +
-      '· 下载记录 jm_log.txt\n' +
-      '· 收藏记录（收藏目录里的 jm_fav_log.txt）\n' +
+      '· 下载记录 jm_log.db\n' +
+      '· 收藏记录（收藏目录里的 jm_fav_log.db）\n' +
       '· 图片工作区里的临时文件\n\n' +
       '⚠ 删除后无法找回，也不会进回收站。\n\n确定继续吗？');
     if (!first) return;
@@ -642,12 +670,36 @@
       (phase === 'error' ? ' is-error' : '');
   }
 
+  /* ---------------- 依赖缺失提示 ----------------
+     源码版用自己建的 venv 跑时，常常缺 PyMuPDF / img2pdf，
+     表现是「封面空白」「下载完只有图片没有 PDF」。这里把缺失项直接显示出来。 */
+  function renderDepWarning(deps) {
+    const missing = (deps && deps.missing) || [];
+    let el = document.getElementById('dep-warning');
+    if (!missing.length) {
+      if (el) { el.remove(); }
+      return;
+    }
+    if (!el) {
+      el = document.createElement('div');
+      el.id = 'dep-warning';
+      el.className = 'dep-warning';
+      document.body.appendChild(el);
+    }
+    const names = missing.map(function (m) { return m.label; }).join('、');
+    const effects = missing.map(function (m) { return m.effect; }).join('；');
+    el.innerHTML = '<b>缺少依赖：' + escapeHtml(names) + '</b>'
+      + '<span>受影响：' + escapeHtml(effects) + '</span>'
+      + '<span>源码版执行 <code>pip install -r requirements.txt</code> 后重启即可。</span>';
+  }
+
   function applyState(s) {
     const running = !!s.running;
     const elStatusText = $('status-text');
 
     renderProgress(s);
     $('spinner').classList.toggle('hidden', !running);
+    renderDepWarning(s.deps);
 
     if (running) {
       elStatusText.textContent = '程序运行中';
@@ -666,8 +718,7 @@
       elStatusText.className = 'badge';
     }
 
-    $('btn-download').disabled = running;
-    $('album-id').disabled = running;
+    tasks.state(s);
 
     if (s.logs && s.logs.length !== lastLoggedCount) {
       lastLoggedCount = s.logs.length;
@@ -780,9 +831,9 @@
 
 
   /* ---------------- 预览封面 ---------------- */
-  async function doPreview() {
+  async function doPreview(onlineId) {
     const el = $('album-id');
-    const id = el.value.trim();
+    const id = typeof onlineId === 'string' ? onlineId : el.value.trim();
     if (!id) { toast('请输入本子编号', true); el.focus(); return; }
     if (!/^\d+$/.test(id)) { toast('编号必须是纯数字', true); el.focus(); return; }
 
@@ -857,6 +908,7 @@
       mainBtn.textContent = '开始下载';
       mainBtn.onclick = function () {
         box.classList.add('hidden');
+        if (state.view === 'online' || tasks.bulk()) { tasks.online(album.id); return; }
         $('album-id').value = album.id || '';
         doDownload();
       };
@@ -1059,6 +1111,24 @@
     const stage = $('rd-stage');
     const track = $('rd-body');
     if (!stage || !track) return;
+
+    // Keep the reader usable on non-touch devices in mobile layout.
+    function turn(side) {
+      goToPage(readerState.index + (side === readerState.dir ? 1 : -1), true);
+    }
+    document.addEventListener('keydown', function (e) {
+      if (!readerState.total || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+      if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+      e.preventDefault();
+      turn(e.key === 'ArrowLeft' ? 'left' : 'right');
+    });
+    stage.addEventListener('pointerup', function (e) {
+      if (e.pointerType !== 'mouse' || e.button !== 0 || !readerState.total) return;
+      const rect = stage.getBoundingClientRect();
+      const fraction = (e.clientX - rect.left) / rect.width;
+      if (fraction < 0.33) turn('left');
+      if (fraction > 0.67) turn('right');
+    });
 
     stage.addEventListener('touchstart', function (e) {
       if (e.touches.length !== 1) return;
@@ -1347,10 +1417,38 @@
     }
   }
 
+  const corePrompt = $('core-update-prompt');
+  function paintCorePrompt(enabled) {
+    corePrompt.classList.toggle('on', enabled);
+    corePrompt.setAttribute('aria-checked', String(enabled));
+  }
+
+  corePrompt.addEventListener('click', async function () {
+    const enabled = corePrompt.getAttribute('aria-checked') !== 'true';
+    corePrompt.disabled = true;
+    try {
+      const data = await postJson('/api/settings', { core_update_prompt: enabled });
+      if (!data.ok || data.core_update_prompt !== enabled) {
+        throw new Error(data.error || '保存失败，请重启服务后重试');
+      }
+      paintCorePrompt(enabled);
+      toast(enabled ? '已开启下载核心更新提示' : '已关闭下载核心更新提示');
+    } catch (e) {
+      toast(e.message, true);
+    } finally {
+      corePrompt.disabled = false;
+    }
+  });
+
   async function loadSettings() {
     try {
       const res = await fetch('/api/settings', { cache: 'no-store' });
       const data = await res.json();
+      paintCorePrompt(data.core_update_prompt !== false);
+      corePrompt.disabled = !data.can_edit_settings;
+      if (!data.can_edit_settings) {
+        $('core-prompt-note').textContent = '请在运行服务的电脑上修改此设置。';
+      }
       $('set-pdf').value = data.pdf_dir || '';
       $('set-fav').value = data.fav_dir || '';
       $('set-avs').value = data.avs || '';
@@ -1491,7 +1589,7 @@
 
     if (!pdf || !fav) { toast('两个目录都不能为空', true); return; }
     if (!/^[A-Za-z]:[\\/]/.test(pdf) || !/^[A-Za-z]:[\\/]/.test(fav)) {
-      toast('请填写绝对路径，例如 E:\\漫画\\JM', true);
+      toast('请填写绝对路径，例如 D:\\Books\\PDF', true);
       return;
     }
 
@@ -1662,6 +1760,9 @@
   }
 
   /* ---------------- 视图切换 ---------------- */
+  const tasks = window.bindQueue({$,toast,postJson,pollState,loadRecords});
+  const showOnline = window.bindOnline({$,toast,download:id=>tasks.online(id),preview:id=>doPreview(id)});
+
   function switchView(view) {
     state.view = view;
 
@@ -1674,7 +1775,8 @@
     });
     updatePaths();
 
-    if (view === 'settings') {
+    if (view === 'online') showOnline();
+    else if (view === 'settings') {
       loadSettings();
       loadDisk(true);
       loadLan();
@@ -1693,7 +1795,7 @@
     n.addEventListener('click', function () { switchView(n.getAttribute('data-view')); });
   });
 
-  $('btn-download').addEventListener('click', doDownload);
+  $('btn-download').addEventListener('click', () => tasks.bulk() ? tasks.submit() : doDownload());
   bindPreview();
   bindTagModal();
   bindTagTip();
@@ -1702,28 +1804,28 @@
   $('fav-detail-refresh').addEventListener('click', refreshDetails);
   $('album-id').addEventListener('keydown', function (e) { if (e.key === 'Enter') doDownload(); });
 
-  $('dl-btn-search').addEventListener('click', function () {
-    state.dl.q = $('dl-search-id').value.trim(); state.dl.scope = 'recent'; loadRecords();
-  });
-  $('dl-btn-search-all').addEventListener('click', function () {
-    state.dl.q = $('dl-search-id').value.trim(); state.dl.scope = 'all'; loadRecords();
-  });
-  $('dl-btn-show-all').addEventListener('click', function () {
-    state.dl.q = ''; state.dl.scope = 'all'; $('dl-search-id').value = ''; loadRecords();
-  });
-  $('dl-search-id').addEventListener('keydown', function (e) { if (e.key === 'Enter') $('dl-btn-search').click(); });
+  // The same full-library search runs on click and Enter on every device.
+  function bindLocalSearch(scope, load) {
+    const input = $(scope + '-search-id');
+    const reset = $(scope + '-btn-show-all');
+    function search() {
+      state[scope].q = input.value.trim();
+      if (IS_MOBILE) reset.classList.toggle('hidden', !state[scope].q);
+      load();
+    }
+    $(scope + '-btn-search').addEventListener('click', search);
+    reset.addEventListener('click', () => { input.value = ''; search(); });
+    input.addEventListener('keydown', e => {
+      if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); search(); }
+    });
+    if (IS_MOBILE) reset.classList.toggle('hidden', !state[scope].q);
+    input.addEventListener('input', () => {
+      if (!input.value && state[scope].q) search();
+    });
+  }
+  bindLocalSearch('dl', loadRecords);
+  bindLocalSearch('fav', loadFavorites);
   $('dl-refresh').addEventListener('click', function () { loadRecords(); loadDisk(true); toast('已刷新下载记录'); });
-
-  $('fav-btn-search').addEventListener('click', function () {
-    state.fav.q = $('fav-search-id').value.trim(); state.fav.scope = 'recent'; loadFavorites();
-  });
-  $('fav-btn-search-all').addEventListener('click', function () {
-    state.fav.q = $('fav-search-id').value.trim(); state.fav.scope = 'all'; loadFavorites();
-  });
-  $('fav-btn-show-all').addEventListener('click', function () {
-    state.fav.q = ''; state.fav.scope = 'all'; $('fav-search-id').value = ''; loadFavorites();
-  });
-  $('fav-search-id').addEventListener('keydown', function (e) { if (e.key === 'Enter') $('fav-btn-search').click(); });
   $('fav-refresh').addEventListener('click', function () { loadFavorites(); loadDisk(true); toast('已刷新收藏记录'); });
 
   $('btn-wipe').addEventListener('click', wipeAll);
@@ -1850,7 +1952,11 @@
     const params = new URLSearchParams(location.search);
     const initialQuery = params.get('q');
     const initialSort = params.get('sort');
-    if (initialQuery) { state.dl.q = initialQuery; $('dl-search-id').value = initialQuery; }
+    if (initialQuery) {
+      state.dl.q = initialQuery;
+      $('dl-search-id').value = initialQuery;
+      if (IS_MOBILE) $('dl-btn-show-all').classList.remove('hidden');
+    }
     if (initialSort === 'likes') {
       state.dl.sort = 'likes';
       $('dl-sort').textContent = sortLabel('likes');
@@ -1883,6 +1989,6 @@
 
   try {
     const v = new URLSearchParams(location.search).get('view');
-    if (v === 'favorites' || v === 'settings') switchView(v);
+    if (VIEWS.includes(v)) switchView(v);
   } catch (e) { }
 })();
